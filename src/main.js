@@ -1,8 +1,9 @@
-import { CLASSES, FLOORS, ITEMS, LAST_DEPTH, MONSTERS, PERKS, xpFor } from './data.js';
+import { CLASSES, FLOORS, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, offerPrice, xpFor } from './data.js';
 import { T, at } from './map.js';
-import { act, exploreTarget, isStack, itemName, monsterAt, newGame, restore, score, seenMonsters, stairs, stats, stepTo } from './game.js';
+import { act, exploreTarget, isStack, itemName, monsterAt, newGame, offerable, restore, score, seenMonsters, stairs, stats, stepTo } from './game.js';
 import { Renderer, drawTitle } from './render.js';
 import { sprite } from './sprites.js';
+import { ACHIEVEMENTS, newlyEarned, readTotals } from './achievements.js';
 import { playEvents, sound } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -13,6 +14,7 @@ const store = {
 };
 
 let g = null, cls = store.get('cls') || 'pendekar', auto = null, lastStep = 0;
+let totals = readTotals(store.get('totals'));
 if (!CLASSES[cls]) cls = 'pendekar';
 sound.on = store.get('mute') !== '1';
 const view = new Renderer($('view'));
@@ -72,6 +74,7 @@ $('btn-new').onclick = () => confirmNew(false);
 $('btn-daily').onclick = () => confirmNew(true);
 $('btn-continue').onclick = () => { const saved = restore(store.get('save')); if (saved) begin(saved); else showTitle(); };
 $('btn-scores').onclick = scorePanel;
+$('btn-prizes').onclick = prizePanel;
 $('btn-help').onclick = helpPanel;
 
 // ---------------------------------------------------------------- satu aksi
@@ -83,12 +86,25 @@ function run(action) {
   view.push(g.events, performance.now());
   playEvents(g.events);
   if (g.events.some((e) => e.t === 'shop')) { auto = null; shopPanel(); }
+  if (g.events.some((e) => e.t === 'altar')) { auto = null; altarPanel(); }
+  award();
   // Jalan otomatis berhenti begitu ada yang perlu diperhatikan.
   if (g.p.hp < hp || g.depth !== depth || g.perks || g.over || seenMonsters(g).some((m) => !known.has(m.id))) auto = null;
   if (g.over) finish(); else store.set('save', JSON.stringify(g));
   if (g.perks) setTimeout(perkPanel, 350);
   refresh();
   return spent;
+}
+
+function award() {
+  const fresh = newlyEarned(g, totals);
+  if (!fresh.length) return;
+  totals.have.push(...fresh);
+  store.set('totals', JSON.stringify(totals));
+  playEvents([{ t: 'prize' }]);
+  const box = el('div', {}, el('b', {}, 'Prasasti baru'), ...fresh.map((k) => el('span', {}, ACHIEVEMENTS[k].name)));
+  $('toast').replaceChildren(box);
+  setTimeout(() => box.remove(), 4200);
 }
 
 const threat = () => seenMonsters(g).some((m) => m.awake && !m.loot);
@@ -139,6 +155,9 @@ function finish() {
   list.push({ s: score(g), cls: g.p.cls, depth: g.depth, win: g.over.win, by: g.over.by, daily: g.daily, day: today() });
   list.sort((a, b) => b.s - a.s);
   store.set('scores', JSON.stringify(list.slice(0, 10)));
+  totals.kills += g.kills;
+  if (g.over.win && !totals.wins.includes(g.p.cls)) totals.wins.push(g.p.cls);
+  store.set('totals', JSON.stringify(totals));
   setTimeout(endPanel, 900);
 }
 function scores() { try { const l = JSON.parse(store.get('scores')); return Array.isArray(l) ? l : []; } catch { return []; } }
@@ -151,7 +170,7 @@ function refresh() {
   bar('hp', p.hp / p.maxhp, `${p.hp} / ${p.maxhp}`);
   bar('xp', p.xp / need, `Level ${p.level}`);
   $('facts').replaceChildren(`Lantai ${g.depth}, ${FLOORS[g.depth - 1].name} `, el('br'), el('em', {}, `${p.gold} kepeng`));
-  $('status').replaceChildren(...[p.poison && el('span', { class: 'bad' }, `Racun ${p.poison}`), p.hidden && el('span', {}, `Tak terlihat ${p.hidden}`)].filter(Boolean));
+  $('status').replaceChildren(...[p.poison && el('span', { class: 'bad' }, `Racun ${p.poison}`), p.hidden && el('span', {}, `Tak terlihat ${p.hidden}`), g.ally && el('span', {}, `Macan ${g.ally.hp}/${g.ally.maxhp}`)].filter(Boolean));
   const a = $('act-ability');
   a.querySelector('b').textContent = CLASSES[p.cls].ability.name + (p.cd ? ` (${p.cd})` : '');
   a.style.setProperty('--cd', `${Math.min(100, (p.cd / s.cdMax) * 100)}%`);
@@ -163,6 +182,7 @@ function refresh() {
   $('log').replaceChildren(...g.log.slice(-3).map((l) => el('p', { class: `${l.kind}${l.turn >= g.turn - 1 ? ' new' : ''}` }, l.text)));
   const boss = g.monsters.find((m) => MONSTERS[m.k].boss && m.awake);
   $('boss').hidden = !boss;
+  if (boss) $('boss').firstElementChild.textContent = MONSTERS[boss.k].name;
   if (boss) $('boss').querySelector('i').style.width = `${(boss.hp / boss.maxhp) * 100}%`;
   view.minimap($('minimap'), g);
 }
@@ -216,9 +236,25 @@ function shopPanel() {
     closeRow('Pamit'));
 }
 
+function altarPanel() {
+  const altar = g.props.find((p) => p.k === 'sesajen');
+  if (altar.used) return open('Altar sesajen', el('p', {}, 'Altar ini sudah dingin.'), closeRow());
+  open('Altar sesajen', el('p', {}, 'Dupa menyala sendiri. Hanya satu persembahan yang diterima.'),
+    ...Object.entries(OFFERS).map(([k, o]) => el('button', { class: 'pick', disabled: !offerable(g, k), onclick() { close(); run({ type: 'offer', k }); } },
+      el('b', {}, k === 'kepeng' ? `${o.name} (${offerPrice(g.depth)})` : o.name), el('span', {}, o.desc))),
+    closeRow('Pergi saja'));
+}
+
+function prizePanel() {
+  open(`Prasasti (${totals.have.filter((k) => ACHIEVEMENTS[k]).length} dari ${Object.keys(ACHIEVEMENTS).length})`,
+    ...Object.entries(ACHIEVEMENTS).map(([k, a]) => el('div', { class: `item prize${totals.have.includes(k) ? ' got' : ''}` }, icon('mustika'),
+      el('div', {}, el('b', {}, a.name), el('span', {}, totals.have.includes(k) ? `${a.desc} Sudah didapat.` : a.desc)))),
+    el('p', {}, `Siluman tumbang sepanjang masa: ${totals.kills}.`), closeRow());
+}
+
 function perkPanel() {
   if (!g?.perks) return;
-  open(`Level ${g.p.level}, pilih satu ilmu`, ...g.perks.map((k) => el('button', { class: 'pick', onclick() { close(); run({ type: 'perk', k }); } }, el('b', {}, PERKS[k].name), el('span', {}, PERKS[k].desc))));
+  open('Pilih satu ilmu', ...g.perks.map((k) => el('button', { class: 'pick', onclick() { close(); run({ type: 'perk', k }); } }, el('b', {}, PERKS[k].name), el('span', {}, PERKS[k].desc))));
   locked = true;
 }
 
@@ -251,7 +287,7 @@ function helpPanel() {
 
 function menuPanel() {
   open('Menu', ...[
-    ['Lanjut main', close], ['Cara main', helpPanel],
+    ['Lanjut main', close], ['Cara main', helpPanel], ['Prasasti', prizePanel],
     [`Suara: ${sound.on ? 'nyala' : 'mati'}`, () => { sound.on = !sound.on; store.set('mute', sound.on ? '0' : '1'); menuPanel(); }],
     ['Simpan dan keluar', () => { close(); showTitle(); }],
   ].map(([t, onclick]) => el('button', { class: 'pick', onclick }, t)));
@@ -297,7 +333,7 @@ $('view').addEventListener('pointerdown', (e) => {
   if (!dx && !dy) return void (g.tiles[at(x, y)] === T.STAIRS ? useStairs() : run({ type: 'wait' }));
   if (Math.max(Math.abs(dx), Math.abs(dy)) === 1) return void run({ type: 'move', dx, dy });
   const m = seenMonsters(g).find((o) => o.x === x && o.y === y);
-  if (m && !g.p.cd && CLASSES[g.p.cls].ability.kind !== 'spin') return void run({ type: 'ability', x, y });
+  if (m && !g.p.cd && CLASSES[g.p.cls].ability.kind.match(/fire|arrow/)) return void run({ type: 'ability', x, y });
   walk(x, y);
 });
 

@@ -1,12 +1,12 @@
 # Goa Siluman
 
-Roguelike browser bertema mitos Nusantara. Turun delapan lantai goa yang selalu berubah, lawan tuyul, pocong, kuntilanak, dan kawan-kawannya, lalu rebut mustika desa dari Buto Ijo.
+Roguelike browser bertema mitos Nusantara. Turun delapan lantai goa yang selalu berubah, lawan tuyul, pocong, kuntilanak, dan kawan-kawannya, kalahkan Nyi Blorong di tengah jalan, lalu rebut mustika desa dari Buto Ijo.
 
 ![Layar judul](docs/judul.webp)
 
-| Lorong Akar | Melawan Buto Ijo |
+| Pawang dan macannya melawan Nyi Blorong | Melawan Buto Ijo |
 |---|---|
-| ![Bermain](docs/main.webp) | ![Bos](docs/bos.webp) |
+| ![Nyi Blorong](docs/blorong.webp) | ![Buto Ijo](docs/bos.webp) |
 
 Ditulis dengan JavaScript murni: tanpa framework, tanpa build, tanpa dependensi. Semua gambar digambar dari teks di `src/sprites.js`, dan semua suara disintesis langsung oleh browser.
 
@@ -22,9 +22,11 @@ Lalu buka http://localhost:8080. Isi repo ini juga bisa langsung dipasang di Git
 
 ## Isi game
 
-- **Tiga jagoan:** Pendekar (tebasan memutar), Dukun (bola api), Pemburu (panah).
-- **Sembilan siluman dan satu bos**, masing-masing dengan kelakuan sendiri: tuyul mencuri lalu kabur, babi ngepet menyeruduk, kuntilanak menembus dinding.
+- **Empat jagoan:** Pendekar (tebasan memutar), Dukun (bola api), Pemburu (panah), Pawang (memanggil macan).
+- **Sepuluh siluman dan dua bos**, masing-masing dengan kelakuan sendiri: tuyul mencuri lalu kabur, babi ngepet menyeruduk, kuntilanak menembus dinding.
 - **Perlengkapan, jamu, ajian, dan jimat**, ditambah warung Mbok di beberapa lantai.
+- **Altar sesajen** dengan tiga pilihan: tukar nyawa dengan ilmu, tukar kepeng dengan senjata lebih tajam, atau terima pusaka terkutuk.
+- **Dua belas prasasti** (pencapaian) yang tersimpan antar permainan.
 - **Pilih satu dari tiga ilmu** setiap naik level.
 - **Tantangan harian:** semua orang mendapat goa yang sama pada tanggal yang sama.
 - **Tersimpan otomatis** di browser, dan bisa dimainkan di HP.
@@ -51,6 +53,7 @@ Lalu buka http://localhost:8080. Isi repo ini juga bisa langsung dipasang di Git
 | `src/game.js` | Aturan main, tanpa DOM |
 | `src/map.js` | Pembuat lantai, garis pandang, pencarian jalan |
 | `src/render.js`, `src/sprites.js` | Gambar di canvas |
+| `src/achievements.js` | Prasasti dan catatan seumur hidup |
 | `src/main.js` | Antarmuka dan masukan |
 | `tools/bot.mjs` | Bot yang memainkan game sampai selesai |
 
@@ -60,7 +63,7 @@ Lalu buka http://localhost:8080. Isi repo ini juga bisa langsung dipasang di Git
 npm test
 ```
 
-Selain tes aturan, bot memainkan 24 game utuh dan memeriksa state setelah setiap aksi. Untuk menakar tingkat kesulitan setelah mengubah `src/data.js`:
+Selain tes aturan, bot memainkan 32 game utuh dan memeriksa state setelah setiap aksi. Untuk menakar tingkat kesulitan setelah mengubah `src/data.js`:
 
 ```bash
 npm run sim -- 40

@@ -1,4 +1,4 @@
-import { FLOORS } from './data.js';
+import { FLOORS, MONSTERS } from './data.js';
 import { H, T, W, at } from './map.js';
 import { visible } from './game.js';
 import { sprite } from './sprites.js';
@@ -47,14 +47,15 @@ export class Renderer {
 
   push(events, now) {
     for (const e of events) {
-      const text = { hit: `${e.n}`, ouch: `-${e.n}`, heal: `+${e.n}`, miss: 'luput', alert: '!' }[e.t];
-      if (text) this.fx.push({ k: 'text', x: e.x, y: e.y, text, at: now, dur: 750, big: e.crit, color: { hit: e.crit ? '#ffd45e' : '#fff4dc', ouch: '#ff6a52', heal: '#9be36b', miss: '#b5e8e0', alert: '#ffd45e' }[e.t] });
-      if (e.t === 'hit' || e.t === 'ouch' || e.t === 'die') this.burst(e.x, e.y, e.t === 'die' ? 16 : 6, e.t === 'ouch' ? '#de4a32' : '#f4ead2', now);
+      const text = { hit: `${e.n}`, ouch: `-${e.n}`, bitten: `-${e.n}`, heal: `+${e.n}`, miss: 'luput', alert: '!' }[e.t];
+      if (text) this.fx.push({ k: 'text', x: e.x, y: e.y, text, at: now, dur: 750, big: e.crit, color: { hit: e.crit ? '#ffd45e' : '#fff4dc', ouch: '#ff6a52', bitten: '#ffab5e', heal: '#9be36b', miss: '#b5e8e0', alert: '#ffd45e' }[e.t] });
+      if (e.t === 'hit' || e.t === 'ouch' || e.t === 'die' || e.t === 'bitten') this.burst(e.x, e.y, e.t === 'die' ? 16 : 6, e.t === 'ouch' ? '#de4a32' : '#f4ead2', now);
       if (e.t === 'die') this.fx.push({ k: 'ghost', x: e.x, y: e.y, name: e.k, at: now, dur: 380 });
       if (e.t === 'lunge') this.fx.push({ k: 'lunge', id: e.id, to: e.to, at: now, dur: 150 });
       if (e.t === 'shot') this.fx.push({ k: 'shot', kind: e.k, from: e.from, to: e.to, at: now, dur: 170 });
+      if (e.t === 'summon') this.burst(e.x, e.y, 18, '#f2bd42', now);
       if (e.t === 'spin') this.fx.push({ k: 'spin', x: e.x, y: e.y, at: now, dur: 260 });
-      if (e.t === 'slam') { for (const [x, y] of e.cells) this.burst(x, y, 5, '#cf7a55', now); this.shake = 9; }
+      if (e.t === 'slam') { for (const [x, y] of e.cells) this.burst(x, y, 5, e.k === 'bisa' ? '#84c552' : '#cf7a55', now); this.shake = 9; }
       if (e.t === 'ouch') this.shake = Math.max(this.shake, Math.min(7, 2 + e.n / 3));
       if (e.t === 'roar') this.shake = 7;
       if (e.t === 'floor') this.reset();
@@ -150,7 +151,7 @@ export class Renderer {
     const shade = (x, y, w = 8) => { ctx.fillStyle = '#0006'; ctx.fillRect(Math.round(px(x) + (u - w * s) / 2), Math.round(py(y) + u - 2 * s), w * s, 2 * s); };
 
     for (const i of g.items) if (g.explored[at(i.x, i.y)]) { shade(i.x, i.y, 6); put(i.k, i.x, i.y, { dy: see.has(at(i.x, i.y)) ? -1 + Math.round(Math.sin(now / 350 + i.x)) * 0.5 : 0 }); }
-    for (const p of g.props) if (g.explored[at(p.x, p.y)]) put(p.k, p.x, p.y);
+    for (const p of g.props) if (g.explored[at(p.x, p.y)]) put(p.k, p.x, p.y, { alpha: p.used ? 0.45 : 1 });
 
     // Bayangan ingatan: petak yang pernah dilihat tapi sekarang tidak.
     ctx.fillStyle = 'rgba(8,12,13,.68)';
@@ -169,21 +170,26 @@ export class Renderer {
     };
     const crowd = g.monsters.filter((m) => see.has(at(m.x, m.y))).map((m) => ({ m, x: m.x, y: m.y }));
     crowd.push({ x: g.p.x, y: g.p.y });
+    if (g.ally && see.has(at(g.ally.x, g.ally.y))) crowd.push({ m: { ...g.ally, awake: true }, x: g.ally.x, y: g.ally.y });
     for (const { m, x, y } of crowd.sort((a, b) => a.y - b.y)) {
       const [ax, ay] = actor(m ? m.id : 0, x, y);
       const hitNow = this.fx.some((f) => f.k === 'text' && f.x === x && f.y === y && now - f.at < 90 && /\d/.test(f.text) && f.text[0] !== '+');
       const bob = !m || m.awake ? Math.round((Math.sin(now / 260 + (m ? m.id : 0)) + 1) / 2) * -0.5 : 0;
       const float = m && ['kunti', 'kuyang'].includes(m.k) ? -2 : 0;
-      shade(ax, ay, m?.k === 'buto' ? 14 : 8);
+      shade(ax, ay, MONSTERS[m?.k]?.boss ? 14 : 8);
       put(m ? m.k : g.p.cls, ax, ay, { dy: bob + float - 0.5, flash: hitNow ? '#fff4dc' : '', alpha: !m && g.p.hidden ? 0.45 : g.over && !m && !g.over.win ? 0.3 : 1 });
       if (!m) continue;
       const top = py(ay) + u - sprite(m.k).height * s - 3 * s + float * s;
       if (m.hp < m.maxhp) {
         ctx.fillStyle = '#150d12'; ctx.fillRect(px(ax) + s, top, u - 2 * s, 2 * s);
-        ctx.fillStyle = '#de4a32'; ctx.fillRect(px(ax) + s, top, Math.max(s, (u - 2 * s) * m.hp / m.maxhp), 2 * s);
+        ctx.fillStyle = m.k === 'macan' ? '#84c552' : '#de4a32'; ctx.fillRect(px(ax) + s, top, Math.max(s, (u - 2 * s) * m.hp / m.maxhp), 2 * s);
       }
       if (!m.awake || m.stun) this.label(m.stun ? '✶' : 'z', px(ax) + u * 0.85, top + 2 * s + Math.sin(now / 300) * s, 5.5 * s, m.stun ? '#ffd45e' : '#b5e8e0');
     }
+
+    // Garis tepi digambar di atas sosok, supaya petak bahaya di bawah kaki tetap terlihat.
+    ctx.strokeStyle = '#ff5a3c'; ctx.lineWidth = s;
+    for (const [x, y] of g.danger) ctx.strokeRect(px(x) + s * 1.5, py(y) + s * 1.5, u - 3 * s, u - 3 * s);
 
     this.light(px(this.pos.get(0).x) + u / 2, py(this.pos.get(0).y) + u / 2, u, now, cw, ch);
     if (this.hover && g.explored[at(...this.hover)]) {
@@ -253,8 +259,9 @@ export class Renderer {
       const t = g.tiles[at(x, y)];
       if (t !== T.WALL) dot(x, y, t === T.STAIRS ? '#f4ead2' : t === T.DOOR ? '#a96c47' : see.has(at(x, y)) ? '#6d8a80' : '#3d504b');
     }
-    for (const i of [...g.items, ...g.props]) if (g.explored[at(i.x, i.y)]) dot(i.x, i.y, i.k === 'mbok' ? '#d58aa6' : '#f2bd42');
+    for (const i of [...g.items, ...g.props]) if (g.explored[at(i.x, i.y)]) dot(i.x, i.y, i.k === 'mbok' ? '#d58aa6' : i.k === 'sesajen' ? '#b08ac0' : '#f2bd42');
     for (const m of g.monsters) if (see.has(at(m.x, m.y))) dot(m.x, m.y, '#de4a32');
+    if (g.ally) dot(g.ally.x, g.ally.y, '#84c552');
     c.fillStyle = '#fff'; c.fillRect(g.p.x * k - 1, g.p.y * k - 1, k + 2, k + 2);
   }
 }

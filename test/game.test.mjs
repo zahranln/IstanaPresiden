@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { act, newGame, restCap, restore, stats, stepTo } from '../src/game.js';
+import { newlyEarned, readTotals } from '../src/achievements.js';
 import { BAG_SIZE, xpFor } from '../src/data.js';
 import { DIRS, H, T, W, at } from '../src/map.js';
 import { decide } from '../tools/bot.mjs';
@@ -145,4 +146,93 @@ test('save game melanjutkan permainan yang persis sama', () => {
 
 test('save game rusak atau dari versi lain ditolak', () => {
   for (const bad of [null, '', '{', '{}', 'null', JSON.stringify({ ...newGame({ seed: 'x' }), v: 0 })]) assert.equal(restore(bad), null);
+});
+
+const pet = (x, y, more = {}) => ({ id: 900, k: 'macan', x, y, hp: 20, maxhp: 20, ...more });
+
+test('Pawang memanggil macan yang menyerang musuh dan bisa bertukar tempat', () => {
+  const g = room('pawang');
+  assert.equal(act(g, { type: 'ability' }), true);
+  assert.equal(g.ally.k, 'macan');
+  g.ally = pet(21, 15);
+  act(g, { type: 'move', dx: 1, dy: 0 });
+  assert.deepEqual([g.p.x, g.ally.x], [21, 20]);
+  const m = foe(g, 'tikus', 19, 15, { stun: 5 });
+  act(g, { type: 'wait' });
+  assert.ok(m.hp < 20);
+});
+
+test('macan yang mati hilang, dan musuh yang jauh dari pemain menyerang macan', () => {
+  const g = room('pawang');
+  g.ally = pet(23, 15, { hp: 1 });
+  foe(g, 'genderuwo', 24, 15, { energy: 99 });
+  act(g, { type: 'wait' });
+  assert.equal(g.ally, null);
+  assert.equal(g.p.hp, g.p.maxhp);
+});
+
+test('Nyi Blorong menutup tangga sampai ia kalah', () => {
+  const g = room(); g.depth = 4;
+  g.tiles[at(20, 15)] = T.STAIRS;
+  const m = foe(g, 'blorong', 21, 15, { hp: 1, stun: 9 });
+  assert.equal(act(g, { type: 'descend' }), false);
+  assert.equal(g.depth, 4);
+  act(g, { type: 'move', dx: 1, dy: 0 });
+  assert.ok(!g.monsters.includes(m) && g.items.some((i) => i.k === 'sakti'));
+  while (g.perks) act(g, { type: 'perk', k: g.perks[0] });
+  act(g, { type: 'descend' });
+  assert.equal(g.depth, 5);
+});
+
+test('Nyi Blorong hanya muncul sekali, di lantai 4', () => {
+  for (let i = 0; i < 40; i++) {
+    const g = newGame({ seed: `ular-${i}` });
+    for (let d = 1; d < 8; d++) {
+      assert.equal(g.monsters.filter((m) => m.k === 'blorong').length, d === 4 ? 1 : 0);
+      g.monsters = [];
+      const s = g.tiles.indexOf(T.STAIRS);
+      g.p.x = s % W; g.p.y = (s / W) | 0;
+      act(g, { type: 'descend' });
+    }
+  }
+});
+
+test('altar hanya menerima satu persembahan yang mampu dibayar', () => {
+  const setup = () => { const g = room(); g.props.push({ k: 'sesajen', x: 21, y: 15 }); return g; };
+  let g = setup();
+  assert.equal(act(g, { type: 'offer', k: 'kepeng' }), false);
+  g.p.gold = 200;
+  act(g, { type: 'offer', k: 'kepeng' });
+  assert.deepEqual([g.p.weapon.plus, g.p.gold], [1, 100]);
+  assert.equal(act(g, { type: 'offer', k: 'darah' }), false);
+  g = setup(); g.p.maxhp = 18;
+  assert.equal(act(g, { type: 'offer', k: 'darah' }), false);
+  g.p.maxhp = g.p.hp = 34;
+  act(g, { type: 'offer', k: 'darah' });
+  assert.equal(g.p.maxhp, 28);
+  assert.equal(g.perks.length, 3);
+  assert.equal(g.p.level, 1);
+  g = setup();
+  act(g, { type: 'offer', k: 'sumpah' });
+  assert.equal(g.monsters.length, 3);
+});
+
+test('save dari versi pertama masih bisa dilanjutkan', () => {
+  const old = newGame({ seed: 'lama' });
+  delete old.ally; delete old.slain; delete old.offered;
+  const g = restore(JSON.stringify(old));
+  for (let i = 0; i < 200 && !g.over; i++) act(g, decide(g));
+  assert.ok(g.turn > 0);
+});
+
+test('prasasti diberikan sekali dan catatan rusak tidak bikin error', () => {
+  const g = room(), total = readTotals('{rusak');
+  assert.deepEqual(newlyEarned(g, total), []);
+  g.kills = 1;
+  assert.deepEqual(newlyEarned(g, total), ['pertama']);
+  total.have.push('pertama');
+  assert.deepEqual(newlyEarned(g, total), []);
+  total.wins = ['pendekar', 'dukun', 'pemburu'];
+  g.p.cls = 'pawang'; g.over = { win: true };
+  assert.ok(newlyEarned(g, total).includes('semua'));
 });

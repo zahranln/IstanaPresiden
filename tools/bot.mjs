@@ -1,5 +1,5 @@
 // Bot sederhana untuk menguji aturan dan menakar tingkat kesulitan.
-import { act, exploreTarget, newGame, restCap, seenMonsters, stairs, stats, stepTo, visible } from '../src/game.js';
+import { act, exploreTarget, offerable, solidAt, stairsLocked, newGame, restCap, seenMonsters, stairs, stats, stepTo, visible } from '../src/game.js';
 import { ITEMS, MONSTERS } from '../src/data.js';
 import { DIRS, T, at } from '../src/map.js';
 import { passable, monsterAt } from '../src/game.js';
@@ -30,8 +30,10 @@ export function decide(g) {
     if (junk >= 0) return { type: 'drop', i: junk };
   }
   if (!foes.length && p.hp < p.maxhp * 0.5 && has('jamu') >= 0 && p.bag[has('jamu')].n > 2) return { type: 'use', i: has('jamu') };
+  const petReady = p.cls === 'pawang' && p.cd === 0 && (!g.ally || (foes.length && g.ally.hp < g.ally.maxhp * 0.5));
+  if (petReady) return { type: 'ability' };
   if (foes.length) {
-    if (p.cd === 0 && (p.cls !== 'pendekar' || near.length)) return { type: 'ability' };
+    if (p.cd === 0 && p.cls !== 'pawang' && (p.cls !== 'pendekar' || near.length)) return { type: 'ability' };
     const t = (near.length ? near : foes).sort((a, b) => a.hp - b.hp)[0];
     if (near.length) return { type: 'move', dx: t.x - p.x, dy: t.y - p.y };
     if (cheb(t, p) <= 3 && MONSTERS[t.k].ai !== 'tembak') return { type: 'wait' };
@@ -45,12 +47,19 @@ export function decide(g) {
     const s = stepTo(g, shop.x, shop.y);
     if (s) return { type: 'move', dx: s[0], dy: s[1] };
   }
+  const altar = g.props.find((s) => s.k === 'sesajen' && !s.used && g.explored[at(s.x, s.y)]);
+  const gift = ['kepeng', 'darah'].find((k) => offerable(g, k));
+  if (altar && gift) {
+    if (cheb(altar, p) === 1) return { type: 'offer', k: gift };
+    const s = stepTo(g, altar.x, altar.y);
+    if (s && !solidAt(g, p.x + s[0], p.y + s[1])) return { type: 'move', dx: s[0], dy: s[1] };
+  }
   const go = exploreTarget(g) || stairs(g);
   if (go) {
     const s = stepTo(g, ...go);
     if (s) return { type: 'move', dx: s[0], dy: s[1] };
   }
-  if (g.tiles[at(p.x, p.y)] === T.STAIRS) return { type: 'descend' };
+  if (g.tiles[at(p.x, p.y)] === T.STAIRS && !stairsLocked(g)) return { type: 'descend' };
   const sleeper = g.monsters.find((m) => visible(g).has(at(m.x, m.y)));
   const s = sleeper && stepTo(g, sleeper.x, sleeper.y);
   return s ? { type: 'move', dx: s[0], dy: s[1] } : { type: 'wait' };

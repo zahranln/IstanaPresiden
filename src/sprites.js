@@ -20,6 +20,19 @@ export const SPRITES = {
     '...kkk', '..kEEE', '.kEEEE', '.kfsss', '..ksks', '..kfss', '.kEEEf', 'kEEbEE', 'ksEEbE', '.kBBBB', '..kbbk', '..kkk.',
   ], [[10, 3, 'b'], [11, 4, 'b'], [11, 5, 'b'], [11, 6, 'b'], [11, 7, 'b'], [11, 8, 'b'], [10, 9, 'b'], [10, 4, 'w'], [10, 5, 'w'], [10, 6, 'w'], [10, 8, 's']]),
 
+  pawang: half([
+    '...kkk', '..kDDD', '.kyyyy', '..ksss', '..ksks', '..ksss', '.kssyy', 'ksSysS', 'ksoooo', '.kokok', '..kssk', '..kkk.',
+  ], [[4, 6, 'o'], [7, 6, 'o'], [11, 4, 'b'], [11, 5, 'b'], [11, 6, 'b'], [10, 7, 's']]),
+  macan: full([
+    '............', '............', '.kk..kk.....', 'kokkkkok..kk', 'kooooook.kok', 'kwkookwk..kk', 'kooppooookok', '.kwkkwokook.', '.kkwwkookok.', '..kookokook.', '..kwkkkkwk..', '..kkk..kkk..',
+  ]),
+  ular: full([
+    '............', '............', '..kkkk......', '.kwDDDk.....', 'rkDrDDDk....', '.kDDDwwk....', '..kkkDDk....', '...kwwk..kk.', '..kDDk.kkDDk', '.kwwk.kwwkwk', '.kDDDwDDwwk.', '..kkkkkkkk..',
+  ]),
+  blorong: half([
+    '...k...y', '..kyk.ky', '..kyyyyr', '.kDDDDDD', '.kDDssss', 'kDDskrss', 'kDDsssss', 'kDkkssRR', '.kD.ksss', '.kssyyyy', 'ksSkyyry', 'ks.kEyyy', '.k.kEeye', '..kEeEye', '.kEeEyey', 'kEeEyyey', 'kEEeeEEe', '.kkkkkkk',
+  ]),
+
   tikus: full([
     '............', '............', '............', '..kk........', '.kppkkk.....', '.kpdddddk...', 'kdddddddkk..', 'krdddddddgk.', 'pddddddddgkp', '.kkddkkdgk.p', '..pk..pk..pp', '............',
   ]),
@@ -54,6 +67,9 @@ export const SPRITES = {
   mbok: half([
     '...kkk', '..kggg', '.kgggg', '..ksss', '..ksks', '..ksss', '.kmmsm', 'kmpmmm', 'ksmmpm', 'kbbbbb', 'kBbBbB', 'kkkkkk',
   ], [[4, 9, 'e'], [6, 9, 'r'], [8, 9, 'y']]),
+  sesajen: half([
+    '..o..w', '..y...', '..k..w', '.kwk.k', '.kwkkr', '.kwkry', 'kkkkee', 'kggggg', 'kddddd', '.kgdgg', '.kgggd', 'kkkkkk',
+  ]),
   peti: half([
     '......', '......', '..kkkk', '.kbbbb', 'kYbbbb', 'kYBBBB', 'kyyyyw', 'kYbbbk', 'kYbbbb', 'kYBBBB', '.kkkkk', '......',
   ]),
@@ -110,6 +126,9 @@ export const SPRITES = {
   ]),
   gada: full([
     '.......kkkk.', '......kgwggk', '.....kgkggkk', '.....kggggdk', '.....kgkgkdk', '......kgddk.', '.....kbkkk..', '....kbk.....', '...kbk......', '..kyk.......', '.kbk........', '..k.........',
+  ]),
+  cambuk: full([
+    '............', '....kkkkk...', '...kbbbbbk..', '..kbkkkkbbk.', '..kbk...kbk.', '...k..kkkbk.', '.....kbbbk..', '....kbkkk...', '...kYk......', '..kYk.......', '.kYk........', '..k.........',
   ]),
   baju: half([
     '......', '.kkk..', 'kxxxkk', 'kxxxxx', 'kxxxxX', 'kkkxxX', '..kxxX', '..kXxX', '..kxxX', '..kxxX', '..kkkk', '......',

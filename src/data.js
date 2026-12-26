@@ -32,26 +32,38 @@ export const CLASSES = {
     blurb: 'Lincah, sering kritis, dan menyerang dari jauh.',
     ability: { name: 'Panah Bambu', desc: 'Memanah satu musuh yang terlihat.', cd: 4, kind: 'arrow' },
   },
+  pawang: {
+    name: 'Pawang', hp: 27, atk: 3, def: 0, crit: 0.05, dodge: 0.05,
+    weapon: 'cambuk', armor: 'lurik', bag: [{ k: 'jamu', n: 2 }],
+    blurb: 'Bertarung berdua dengan macan yang setia.',
+    ability: { name: 'Panggil Macan', desc: 'Memanggil macan, atau memulihkan dan menariknya ke sisimu.', cd: 14, kind: 'pet' },
+  },
 };
+
+/** Kekuatan macan mengikuti level dan kekuatan jurus Pawang. */
+export const petStats = (level, power) => ({ hp: Math.round((14 + level * 5) * power), atk: Math.round((3 + level * 1.3) * power) });
 
 // speed 100 = satu aksi per giliran. ghost = kena dua kali lipat oleh air suci.
 export const MONSTERS = {
   tikus: { name: 'Tikus Goa', hp: 8, atk: 4, def: 0, xp: 3, speed: 100, depth: [1, 3], w: 10, ai: 'biasa', desc: 'Lemah, tapi jarang sendirian.' },
   tuyul: { name: 'Tuyul', hp: 11, atk: 4, def: 0, xp: 5, speed: 120, depth: [1, 6], w: 6, ai: 'maling', desc: 'Mencuri kepeng lalu kabur. Bunuh untuk merebutnya kembali.' },
+  ular: { name: 'Ular Weling', hp: 12, atk: 5, def: 0, xp: 7, speed: 120, depth: [2, 4], w: 6, ai: 'racun', desc: 'Cepat dan berbisa, tapi tubuhnya rapuh.' },
   celeng: { name: 'Babi Ngepet', hp: 18, atk: 7, def: 1, xp: 8, speed: 100, depth: [2, 5], w: 8, ai: 'seruduk', desc: 'Menyeruduk kalau kamu berada segaris dengannya.' },
   jenglot: { name: 'Jenglot', hp: 16, atk: 7, def: 0, xp: 8, speed: 110, depth: [3, 6], w: 7, ai: 'racun', desc: 'Kukunya beracun.' },
-  pocong: { name: 'Pocong', hp: 32, atk: 11, def: 1, xp: 13, speed: 100, depth: [3, 8], w: 9, ai: 'lompat', ghost: true, desc: 'Melompat dua petak, lalu diam satu giliran.' },
-  kuyang: { name: 'Kuyang', hp: 28, atk: 12, def: 1, xp: 14, speed: 110, depth: [4, 8], w: 7, ai: 'hisap', ghost: true, desc: 'Menghisap darah untuk memulihkan diri.' },
-  kunti: { name: 'Kuntilanak', hp: 34, atk: 15, def: 1, xp: 18, speed: 90, depth: [5, 8], w: 7, ai: 'tembus', ghost: true, desc: 'Melayang menembus dinding.' },
-  leak: { name: 'Leak', hp: 30, atk: 14, def: 1, xp: 19, speed: 90, depth: [5, 8], w: 6, ai: 'tembak', desc: 'Menyemburkan api dari jauh. Dekati secepatnya.' },
-  genderuwo: { name: 'Genderuwo', hp: 62, atk: 19, def: 3, xp: 28, speed: 85, depth: [6, 8], w: 6, ai: 'pental', desc: 'Pukulannya bisa mementalkanmu.' },
-  buto: { name: 'Buto Ijo', hp: 260, atk: 22, def: 4, xp: 150, speed: 100, depth: [99, 99], w: 0, ai: 'bos', boss: true, desc: 'Jauhi petak merah sebelum hantamannya jatuh.' },
+  pocong: { name: 'Pocong', hp: 34, atk: 12, def: 1, xp: 13, speed: 100, depth: [3, 8], w: 9, ai: 'lompat', ghost: true, desc: 'Melompat dua petak, lalu diam satu giliran.' },
+  kuyang: { name: 'Kuyang', hp: 29, atk: 13, def: 1, xp: 14, speed: 110, depth: [4, 8], w: 7, ai: 'hisap', ghost: true, desc: 'Menghisap darah untuk memulihkan diri.' },
+  kunti: { name: 'Kuntilanak', hp: 36, atk: 16, def: 1, xp: 18, speed: 90, depth: [5, 8], w: 7, ai: 'tembus', ghost: true, desc: 'Melayang menembus dinding.' },
+  leak: { name: 'Leak', hp: 32, atk: 15, def: 1, xp: 19, speed: 90, depth: [5, 8], w: 6, ai: 'tembak', desc: 'Menyemburkan api dari jauh. Dekati secepatnya.' },
+  genderuwo: { name: 'Genderuwo', hp: 64, atk: 20, def: 3, xp: 28, speed: 85, depth: [6, 8], w: 6, ai: 'pental', desc: 'Pukulannya bisa mementalkanmu.' },
+  blorong: { name: 'Nyi Blorong', hp: 75, atk: 9, def: 2, xp: 45, speed: 100, depth: [99, 99], w: 0, ai: 'blorong', boss: true, desc: 'Menjaga tangga lantai 4. Bisanya menyembur lurus, jadi menyingkirlah ke samping.' },
+  buto: { name: 'Buto Ijo', hp: 280, atk: 23, def: 4, xp: 150, speed: 100, depth: [99, 99], w: 0, ai: 'bos', boss: true, desc: 'Jauhi petak merah sebelum hantamannya jatuh.' },
 };
 
 export const ITEMS = {
   // senjata
   pisau: { slot: 'weapon', name: 'Pisau Raut', atk: 1, crit: 0.05, tier: 0 },
   tongkat: { slot: 'weapon', name: 'Tongkat Rotan', atk: 1, power: 0.1, tier: 0 },
+  cambuk: { slot: 'weapon', name: 'Cambuk', atk: 1, power: 0.1, tier: 0 },
   golok: { slot: 'weapon', name: 'Golok', atk: 2, tier: 1 },
   keris: { slot: 'weapon', name: 'Keris', atk: 3, crit: 0.1, tier: 2 },
   tombak: { slot: 'weapon', name: 'Tombak', atk: 4, tier: 3 },
@@ -90,5 +102,12 @@ export const PERKS = {
   cepat: { name: 'Napas Panjang', desc: 'Jeda jurus -1 giliran.' },
   pulih: { name: 'Semedi', desc: 'Istirahat lebih cepat dan memulihkan 15% lebih banyak.' },
 };
+
+export const OFFERS = {
+  darah: { name: 'Persembahkan darah', desc: 'Nyawa maksimal -6 selamanya, lalu pilih satu ilmu.' },
+  kepeng: { name: 'Persembahkan kepeng', desc: 'Senjata yang dipakai +1.' },
+  sumpah: { name: 'Terima pusaka terkutuk', desc: 'Mendapat perlengkapan bagus, tapi tiga siluman datang menagih.' },
+};
+export const offerPrice = (depth) => 60 + depth * 20;
 
 export const xpFor = (level) => Math.round(12 * level ** 1.45);
