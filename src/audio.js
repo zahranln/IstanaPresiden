@@ -24,6 +24,7 @@ const FX = {
   use: () => tone(360, 620, 0.2, 'sine', 0.08), shot: () => tone(720, 160, 0.16, 'sawtooth', 0.04), spin: () => tone(180, 640, 0.18, 'sawtooth', 0.04),
   alert: () => tone(620, 760, 0.07, 'square', 0.03), level: () => gong([0, 3, 4, 7]), floor: () => gong([4, 1, 0], 0.18),
   bitten: () => tone(170, 80, 0.1, 'square', 0.04), summon: () => { tone(90, 210, 0.35, 'sawtooth', 0.08); tone(210, 80, 0.3, 'sawtooth', 0.06, 0.3); }, 'altar-used': () => gong([1, 0, 4], 0.2), prize: () => gong([3, 4, 7], 0.12),
+  spot: () => gong([4, 7], 0.09), rescue: () => gong([0, 3, 4, 7], 0.09), ultimate: () => { tone(80, 480, 0.5, 'sawtooth', 0.09); gong([0, 4]); },
   slam: () => tone(90, 25, 0.4, 'sawtooth', 0.12), roar: () => tone(70, 150, 0.6, 'sawtooth', 0.1), win: () => gong([0, 1, 3, 4, 7, 4, 7], 0.16), dead: () => gong([4, 3, 1, 0], 0.28),
 };
 

@@ -33,29 +33,33 @@ export const CLASSES = {
     weapon: 'golok', armor: 'lurik', bag: [{ k: 'jamu', n: 2 }],
     blurb: 'Tebal dan kuat. Cocok buat yang baru main.',
     ability: { name: 'Puting Beliung', desc: 'Menebas semua musuh di sekelilingmu.', cd: 8, kind: 'spin' },
+    ultimate: { name: 'Amuk', desc: 'Selama 6 giliran seranganmu +60% dan memulihkan nyawa.', kind: 'fury' },
   },
   dukun: {
-    name: 'Dukun', hp: 25, atk: 3, def: 0, crit: 0.03, dodge: 0.03,
+    name: 'Dukun', hp: 27, atk: 3, def: 0, crit: 0.03, dodge: 0.03,
     weapon: 'tongkat', armor: 'lurik', bag: [{ k: 'jamu', n: 2 }, { k: 'airsuci', n: 1 }],
     blurb: 'Badan ringkih, tapi bola apinya menembus zirah.',
     ability: { name: 'Bola Api', desc: 'Meledak di satu musuh dan membakar yang di dekatnya.', cd: 5, kind: 'fire' },
+    ultimate: { name: 'Hujan Santet', desc: 'Api jatuh menimpa semua musuh yang terlihat.', kind: 'rain' },
   },
   pemburu: {
-    name: 'Pemburu', hp: 27, atk: 4, def: 0, crit: 0.14, dodge: 0.1,
+    name: 'Pemburu', hp: 26, atk: 4, def: 0, crit: 0.12, dodge: 0.08,
     weapon: 'pisau', armor: 'lurik', bag: [{ k: 'jamu', n: 2 }, { k: 'kemenyan', n: 1 }],
     blurb: 'Lincah, sering kritis, dan menyerang dari jauh.',
     ability: { name: 'Panah Bambu', desc: 'Memanah satu musuh yang terlihat.', cd: 4, kind: 'arrow' },
+    ultimate: { name: 'Seribu Panah', desc: 'Enam panah beruntun ke musuh yang terlihat.', kind: 'volley' },
   },
   pawang: {
     name: 'Pawang', hp: 27, atk: 3, def: 0, crit: 0.05, dodge: 0.05,
     weapon: 'cambuk', armor: 'lurik', bag: [{ k: 'jamu', n: 2 }],
     blurb: 'Bertarung berdua dengan macan yang setia.',
     ability: { name: 'Panggil Macan', desc: 'Memanggil macan, atau memulihkan dan menariknya ke sisimu.', cd: 14, kind: 'pet' },
+    ultimate: { name: 'Auman Raja', desc: 'Musuh yang terlihat pingsan 3 giliran, dan macan mengamuk 8 giliran.', kind: 'roar' },
   },
 };
 
 /** Kekuatan macan mengikuti level dan kekuatan jurus Pawang. */
-export const petStats = (level, power) => ({ hp: Math.round((14 + level * 5) * power), atk: Math.round((3 + level * 1.3) * power) });
+export const petStats = (level, power) => ({ hp: Math.round((18 + level * 6) * power), atk: Math.round((4 + level * 1.4) * power) });
 
 // speed 100 = satu aksi per giliran. ghost = kena dua kali lipat oleh air suci.
 export const MONSTERS = {
@@ -64,13 +68,13 @@ export const MONSTERS = {
   ular: { name: 'Ular Weling', hp: 12, atk: 5, def: 0, xp: 7, speed: 120, depth: [2, 4], w: 6, ai: 'racun', desc: 'Cepat dan berbisa, tapi tubuhnya rapuh.' },
   celeng: { name: 'Babi Ngepet', hp: 18, atk: 7, def: 1, xp: 8, speed: 100, depth: [2, 5], w: 8, ai: 'seruduk', desc: 'Menyeruduk kalau kamu berada segaris dengannya.' },
   jenglot: { name: 'Jenglot', hp: 16, atk: 7, def: 0, xp: 8, speed: 110, depth: [3, 6], w: 7, ai: 'racun', desc: 'Kukunya beracun.' },
-  pocong: { name: 'Pocong', hp: 34, atk: 12, def: 1, xp: 13, speed: 100, depth: [3, 8], w: 9, ai: 'lompat', ghost: true, desc: 'Melompat dua petak, lalu diam satu giliran.' },
-  kuyang: { name: 'Kuyang', hp: 29, atk: 13, def: 1, xp: 14, speed: 110, depth: [4, 8], w: 7, ai: 'hisap', ghost: true, desc: 'Menghisap darah untuk memulihkan diri.' },
-  kunti: { name: 'Kuntilanak', hp: 36, atk: 16, def: 1, xp: 18, speed: 90, depth: [5, 8], w: 7, ai: 'tembus', ghost: true, desc: 'Melayang menembus dinding.' },
-  leak: { name: 'Leak', hp: 32, atk: 15, def: 1, xp: 19, speed: 90, depth: [5, 8], w: 6, ai: 'tembak', desc: 'Menyemburkan api dari jauh. Dekati secepatnya.' },
-  genderuwo: { name: 'Genderuwo', hp: 64, atk: 20, def: 3, xp: 28, speed: 85, depth: [6, 8], w: 6, ai: 'pental', desc: 'Pukulannya bisa mementalkanmu.' },
+  pocong: { name: 'Pocong', hp: 35, atk: 12, def: 1, xp: 13, speed: 100, depth: [3, 8], w: 9, ai: 'lompat', ghost: true, desc: 'Melompat dua petak, lalu diam satu giliran.' },
+  kuyang: { name: 'Kuyang', hp: 32, atk: 14, def: 1, xp: 14, speed: 110, depth: [4, 8], w: 7, ai: 'hisap', ghost: true, desc: 'Menghisap darah untuk memulihkan diri.' },
+  kunti: { name: 'Kuntilanak', hp: 40, atk: 18, def: 1, xp: 18, speed: 90, depth: [5, 8], w: 7, ai: 'tembus', ghost: true, desc: 'Melayang menembus dinding.' },
+  leak: { name: 'Leak', hp: 35, atk: 16, def: 1, xp: 19, speed: 90, depth: [5, 8], w: 6, ai: 'tembak', desc: 'Menyemburkan api dari jauh. Dekati secepatnya.' },
+  genderuwo: { name: 'Genderuwo', hp: 72, atk: 22, def: 3, xp: 28, speed: 85, depth: [6, 8], w: 6, ai: 'pental', desc: 'Pukulannya bisa mementalkanmu.' },
   blorong: { name: 'Nyi Blorong', hp: 75, atk: 9, def: 2, xp: 45, speed: 100, depth: [99, 99], w: 0, ai: 'blorong', boss: true, desc: 'Menjaga tangga lantai 4. Bisanya menyembur lurus, jadi menyingkirlah ke samping.' },
-  buto: { name: 'Buto Ijo', hp: 330, atk: 24, def: 4, xp: 150, speed: 100, depth: [99, 99], w: 0, ai: 'bos', boss: true, desc: 'Jauhi petak merah sebelum hantamannya jatuh.' },
+  buto: { name: 'Buto Ijo', hp: 370, atk: 26, def: 4, xp: 150, speed: 100, depth: [99, 99], w: 0, ai: 'bos', boss: true, desc: 'Jauhi petak merah sebelum hantamannya jatuh.' },
 };
 
 export const ITEMS = {

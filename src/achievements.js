@@ -14,6 +14,7 @@ export const ACHIEVEMENTS = {
   menang: { name: 'Pahlawan Desa', desc: 'Bawa pulang mustika.', test: (g) => !!g.over?.win },
   bersih: { name: 'Tangan Bersih', desc: 'Menang tanpa pernah memberi sesajen.', test: (g) => !!g.over?.win && !g.offered },
   kilat: { name: 'Lari dari Gelap', desc: 'Menang dalam 1.200 giliran.', test: (g) => !!g.over?.win && g.turn <= 1200 },
+  penyelamat: { name: 'Pulang Bersama', desc: 'Bebaskan 3 warga dalam satu petualangan.', test: (g) => g.saved >= 3 },
   pilihan: { name: 'Bukan Siluman Biasa', desc: 'Tumbangkan 5 siluman pilihan dalam satu petualangan.', test: (g) => g.elites >= 5 },
   dasar: { name: 'Tak Ada Dasarnya', desc: 'Capai lantai 12 di Goa Tanpa Dasar.', test: (g) => g.depth >= 12 },
   semua: { name: 'Empat Penjuru', desc: 'Menang dengan keempat jagoan.', test: (g, total) => !!g.over?.win && Object.keys(CLASSES).every((k) => k === g.p.cls || total.wins.includes(k)) },

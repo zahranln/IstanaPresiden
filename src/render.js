@@ -54,6 +54,8 @@ export class Renderer {
       if (e.t === 'lunge') this.fx.push({ k: 'lunge', id: e.id, to: e.to, at: now, dur: 150 });
       if (e.t === 'shot') this.fx.push({ k: 'shot', kind: e.k, from: e.from, to: e.to, at: now, dur: 170 });
       if (e.t === 'summon') this.burst(e.x, e.y, 18, '#f2bd42', now);
+      if (e.t === 'rescue') this.burst(e.x, e.y, 14, '#9be36b', now);
+      if (e.t === 'ultimate') { this.fx.push({ k: 'wave', x: e.x, y: e.y, at: now, dur: 520 }); this.shake = 6; }
       if (e.t === 'spin') this.fx.push({ k: 'spin', x: e.x, y: e.y, at: now, dur: 260 });
       if (e.t === 'slam') { for (const [x, y] of e.cells) this.burst(x, y, 5, e.k === 'bisa' ? '#84c552' : '#cf7a55', now); this.shake = 9; }
       if (e.t === 'ouch') this.shake = Math.max(this.shake, Math.min(7, 2 + e.n / 3));
@@ -182,6 +184,8 @@ export class Renderer {
         const glow = 0.55 + Math.sin(now / 220) * 0.25;
         for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) put(m.k, ax + i / A, ay, { dy: bob + float - 0.5 + j, flash: ELITES[m.elite].color, alpha: glow });
       }
+      const fury = m ? m.k === 'macan' && m.fury > 0 : g.p.fury > 0;
+      if (fury) for (const [i, j] of [[-1, 0], [1, 0], [0, -1]]) put(m ? m.k : g.p.cls, ax + i / A, ay, { dy: bob - 0.5 + j, flash: '#ffd45e', alpha: 0.6 + Math.sin(now / 90) * 0.3 });
       put(m ? m.k : g.p.cls, ax, ay, { dy: bob + float - 0.5, flash: hitNow ? '#fff4dc' : '', alpha: !m && g.p.hidden ? 0.45 : g.over && !m && !g.over.win ? 0.3 : 1 });
       if (!m) continue;
       const top = py(ay) + u - sprite(m.k).height * s - 3 * s + float * s;
@@ -241,6 +245,10 @@ export class Renderer {
         ctx.strokeStyle = `rgba(244,234,210,${1 - t})`; ctx.lineWidth = 3 * s; ctx.beginPath();
         ctx.arc(px(f.x) + u / 2, py(f.y) + u / 2, u * 1.15, t * 9, t * 9 + 3.6); ctx.stroke();
       }
+      if (f.k === 'wave') {
+        ctx.strokeStyle = `rgba(255,213,94,${0.9 * (1 - t)})`; ctx.lineWidth = (5 - 4 * t) * s; ctx.beginPath();
+        ctx.arc(px(f.x) + u / 2, py(f.y) + u / 2, u * (0.4 + t * 6), 0, 7); ctx.stroke();
+      }
       if (f.k === 'shot') {
         const x = px(f.from[0] + (f.to[0] - f.from[0]) * t) + u / 2, y = py(f.from[1] + (f.to[1] - f.from[1]) * t) + u / 2;
         if (f.kind === 'arrow') {
@@ -264,7 +272,7 @@ export class Renderer {
       const t = g.tiles[at(x, y)];
       if (t !== T.WALL) dot(x, y, t === T.STAIRS ? '#f4ead2' : t === T.DOOR ? '#a96c47' : see.has(at(x, y)) ? '#6d8a80' : '#3d504b');
     }
-    for (const i of [...g.items, ...g.props]) if (g.explored[at(i.x, i.y)]) dot(i.x, i.y, i.k === 'mbok' ? '#d58aa6' : i.k === 'sesajen' ? '#b08ac0' : '#f2bd42');
+    for (const i of [...g.items, ...g.props]) if (g.explored[at(i.x, i.y)]) dot(i.x, i.y, i.k === 'mbok' ? '#d58aa6' : i.k === 'sesajen' ? '#b08ac0' : i.k === 'warga' ? '#9be36b' : '#f2bd42');
     for (const m of g.monsters) if (see.has(at(m.x, m.y))) dot(m.x, m.y, '#de4a32');
     if (g.ally) dot(g.ally.x, g.ally.y, '#84c552');
     c.fillStyle = '#fff'; c.fillRect(g.p.x * k - 1, g.p.y * k - 1, k + 2, k + 2);

@@ -70,6 +70,9 @@ export const SPRITES = {
   sesajen: half([
     '..o..w', '..y...', '..k..w', '.kwk.k', '.kwkkr', '.kwkry', 'kkkkee', 'kggggg', 'kddddd', '.kgdgg', '.kgggd', 'kkkkkk',
   ]),
+  warga: half([
+    '......', '...kkk', '..kbbb', '..kbbb', '..ksss', '..ksks', '..ksSS', '.kUUuu', '.kyyYy', '.kUUuu', '.kYyyy', '.kkkkk',
+  ]),
   peti: half([
     '......', '......', '..kkkk', '.kbbbb', 'kYbbbb', 'kYBBBB', 'kyyyyw', 'kYbbbk', 'kYbbbb', 'kYBBBB', '.kkkkk', '......',
   ]),

@@ -1,6 +1,7 @@
 import { CLASSES, ELITES, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, TRAITS, floorInfo, offerPrice, xpFor } from './data.js';
 import { T, at } from './map.js';
-import { act, delve, exploreTarget, isStack, itemName, monsterAt, newGame, offerable, restore, score, seenMonsters, stairs, stats, stepTo } from './game.js';
+import { nextTip } from './tips.js';
+import { KI_MAX, act, delve, exploreTarget, isStack, itemName, monsterAt, newGame, offerable, restore, score, seenMonsters, stairs, stats, stepTo } from './game.js';
 import { Renderer, drawTitle } from './render.js';
 import { sprite } from './sprites.js';
 import { ACHIEVEMENTS, newlyEarned, readTotals } from './achievements.js';
@@ -51,7 +52,7 @@ function showTitle() {
     role: 'radio', 'aria-checked': String(k === cls), id: `cls-${k}`,
     onclick() { cls = k; store.set('cls', k); showTitle(); $(`cls-${k}`).focus(); },
   }, icon(k), el('b', {}, c.name), el('span', {}, c.blurb))));
-  $('note').textContent = `Jurus ${CLASSES[cls].ability.name}: ${CLASSES[cls].ability.desc}`;
+  $('note').textContent = `${CLASSES[cls].ability.name}: ${CLASSES[cls].ability.desc} Pamungkas ${CLASSES[cls].ultimate.name}: ${CLASSES[cls].ultimate.desc}`;
 }
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -63,6 +64,7 @@ function begin(game) {
   $('game').hidden = false;
   refresh();
   tune();
+  tip();
   if (g.perks) perkPanel();
 }
 const tune = () => setMusic(g.over ? null : boss() ? 'tahta' : floorInfo(g.depth).theme);
@@ -90,9 +92,11 @@ function run(action) {
   view.push(g.events, performance.now());
   playEvents(g.events);
   if (g.events.some((e) => e.t === 'shop')) { auto = null; shopPanel(); }
+  if (g.events.some((e) => e.t === 'spot')) auto = null;
   if (g.events.some((e) => e.t === 'altar')) { auto = null; altarPanel(); }
   award();
   tune();
+  tip();
   // Jalan otomatis berhenti begitu ada yang perlu diperhatikan.
   if (g.p.hp < hp || g.depth !== depth || g.perks || g.over || seenMonsters(g).some((m) => !known.has(m.id))) auto = null;
   if (g.over) finish(); else store.set('save', JSON.stringify(g));
@@ -111,6 +115,23 @@ function award() {
   $('toast').replaceChildren(box);
   setTimeout(() => box.remove(), 4200);
 }
+
+// Petunjuk pemula: tiap petunjuk hanya muncul sekali seumur hidup.
+const tipsSeen = new Set((store.get('tips') || '').split(','));
+let tipUntil = 0;
+function tip() {
+  const box = $('tip');
+  if (g.over) { box.hidden = true; return; }
+  if (!box.hidden && g.turn < tipUntil) return;
+  const next = nextTip(g, tipsSeen);
+  box.hidden = !next;
+  if (!next) return;
+  box.textContent = next.text;
+  tipsSeen.add(next.id);
+  store.set('tips', [...tipsSeen].filter(Boolean).join(','));
+  tipUntil = g.turn + 10;
+}
+$('tip').onclick = () => { $('tip').hidden = true; };
 
 const threat = () => seenMonsters(g).some((m) => m.awake && !m.loot);
 
@@ -178,11 +199,15 @@ function refresh() {
   bar('hp', p.hp / p.maxhp, `${p.hp} / ${p.maxhp}`);
   bar('xp', p.xp / need, `Level ${p.level}`);
   $('facts').replaceChildren(`Lantai ${g.depth}, ${floorInfo(g.depth).name} `, el('br'), el('em', {}, `${p.gold} kepeng`));
-  $('status').replaceChildren(...[p.poison && el('span', { class: 'bad' }, `Racun ${p.poison}`), p.hidden && el('span', {}, `Tak terlihat ${p.hidden}`), g.ally && el('span', {}, `Macan ${g.ally.hp}/${g.ally.maxhp}`)].filter(Boolean));
+  $('status').replaceChildren(...[p.fury && el('span', {}, `Amuk ${p.fury}`), p.poison && el('span', { class: 'bad' }, `Racun ${p.poison}`), p.hidden && el('span', {}, `Tak terlihat ${p.hidden}`), g.ally && el('span', {}, `Macan ${g.ally.hp}/${g.ally.maxhp}`)].filter(Boolean));
   const a = $('act-ability');
   a.querySelector('b').textContent = CLASSES[p.cls].ability.name + (p.cd ? ` (${p.cd})` : '');
   a.style.setProperty('--cd', `${Math.min(100, (p.cd / s.cdMax) * 100)}%`);
   a.className = p.cd ? '' : 'main';
+  const u = $('act-ultimate');
+  u.querySelector('b').textContent = CLASSES[p.cls].ultimate.name;
+  u.style.setProperty('--ki', `${(p.ki / KI_MAX) * 100}%`);
+  u.className = p.ki >= KI_MAX ? 'ready' : '';
   const onStairs = g.tiles[at(p.x, p.y)] === T.STAIRS;
   $('act-stairs').querySelector('b').textContent = onStairs ? 'Turun' : 'Tangga';
   $('act-stairs').className = onStairs ? 'main' : '';
@@ -205,7 +230,7 @@ function open(title, ...kids) {
   auto = null;
   locked = false;
   $('panel-title').textContent = title;
-  $('panel-body').replaceChildren(...kids);
+  $('panel-body').replaceChildren(...kids.filter((k) => k != null));
   if (!panel.open) panel.showModal();
   panel.scrollTop = 0;
 }
@@ -233,6 +258,7 @@ function bagPanel() {
   const go = (type, i) => () => { close(); run({ type, i }); };
   open('Tas',
     el('div', { class: 'figures' }, fig(s.atk, 'Serangan'), fig(s.def, 'Pertahanan'), fig(pct(s.crit), 'Kritis'), fig(pct(s.dodge), 'Menghindar'), fig(pct(s.power), 'Kekuatan jurus')),
+    el('h3', {}, 'Jurus'), ...[CLASSES[p.cls].ability, CLASSES[p.cls].ultimate].map((a) => el('p', {}, el('b', {}, a.name), `. ${a.desc}`)),
     el('h3', {}, 'Dipakai'), ...[p.weapon, p.armor, p.charm].filter(Boolean).map((i) => itemRow(i)),
     el('h3', {}, `Isi tas (${p.bag.length} dari 12)`),
     ...(p.bag.length ? p.bag.map((i, n) => itemRow(i, el('button', { onclick: go('use', n) }, isStack(i) ? 'Gunakan' : 'Pakai'), el('button', { onclick: go('drop', n) }, 'Buang'))) : [el('p', {}, 'Kosong.')]),
@@ -270,13 +296,32 @@ function perkPanel() {
 
 function endPanel() {
   const fig = (n, label) => el('div', {}, el('b', {}, n), label);
-  const { win } = g.over;
+  const { win } = g.over, done = g;
   open(win ? 'Desa selamat!' : 'Kamu gugur',
-    el('p', {}, g.over.win ? `${CLASSES[g.p.cls].name} pulang membawa mustika. Buto Ijo tinggal cerita.` : `${CLASSES[g.p.cls].name} tumbang karena ${g.over.by} di lantai ${g.depth}, ${floorInfo(g.depth).name}.`),
-    el('div', { class: 'figures' }, fig(score(g), 'Skor'), fig(g.kills, 'Siluman tumbang'), fig(g.p.level, 'Level'), fig(g.turn, 'Giliran')),
+    el('p', {}, g.over.win ? `${CLASSES[g.p.cls].name} pulang membawa mustika${g.saved ? ` bersama ${g.saved} warga yang ia bebaskan` : ''}. Buto Ijo tinggal cerita.` : `${CLASSES[g.p.cls].name} tumbang karena ${g.over.by} di lantai ${g.depth}, ${floorInfo(g.depth).name}.`),
+    el('div', { class: 'figures' }, fig(score(g), 'Skor'), fig(g.kills, 'Siluman tumbang'), fig(g.p.level, 'Level'), fig(g.saved, 'Warga bebas'), fig(g.turn, 'Giliran')),
     win ? el('p', {}, 'Di balik singgasana ada celah yang menurun. Kamu bisa terus ke Goa Tanpa Dasar dengan semua bekalmu, sejauh yang kamu sanggup. Skor kemenanganmu sudah tercatat.') : null,
-    el('div', { class: 'row' }, win ? el('button', { class: 'main', onclick() { close(); deeper(); } }, 'Terus turun') : null, el('button', { class: win ? '' : 'main', onclick() { close(); start(false); } }, 'Main lagi'), el('button', { onclick() { close(); showTitle(); } }, 'Layar judul')));
+    el('div', { class: 'row' }, win ? el('button', { class: 'main', onclick() { close(); deeper(); } }, 'Terus turun') : null, el('button', { class: win ? '' : 'main', onclick() { close(); start(false); } }, 'Main lagi'), el('button', { onclick(e) { copyResult(done, e.currentTarget); } }, 'Salin hasil'), el('button', { onclick() { close(); showTitle(); } }, 'Layar judul')));
   locked = true;
+}
+
+async function copyResult(run, button) {
+  const text = [
+    run.daily ? `Goa Siluman, tantangan harian ${run.seed.replace('harian-', '')}` : 'Goa Siluman',
+    `${CLASSES[run.p.cls].name}: ${run.over.win ? 'membawa pulang mustika' : `gugur di lantai ${run.depth} karena ${run.over.by}`}`,
+    `Skor ${score(run)}, level ${run.p.level}, ${run.kills} siluman, ${run.saved} warga bebas, ${run.turn} giliran`,
+  ].join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = 'Tersalin';
+  } catch {
+    // Clipboard diblokir: tampilkan teksnya supaya bisa disalin sendiri.
+    const area = el('textarea', { rows: 4, readonly: true, 'aria-label': 'Hasil permainan' });
+    area.value = text;
+    button.closest('.row').after(area);
+    area.select();
+    button.disabled = true;
+  }
 }
 
 function deeper() {
@@ -296,7 +341,7 @@ function scorePanel() {
 }
 
 function helpPanel() {
-  const keys = [['Ketuk peta', 'Jalan ke sana, atau serang musuh di sebelahmu'], ['Ketuk musuh jauh', 'Panah atau bola api, kalau jurusnya siap'], ['Panah, WASD', 'Jalan dan menyerang'], ['Q E Z C, numpad', 'Jalan diagonal'], ['F', 'Pakai jurus'], ['X', 'Jelajah otomatis'], ['Spasi', 'Tunggu satu giliran'], ['Enter', 'Pergi ke tangga, lalu turun'], ['I', 'Buka tas'], ['1 sampai 9', 'Gunakan isi tas']];
+  const keys = [['Ketuk peta', 'Jalan ke sana, atau serang musuh di sebelahmu'], ['Ketuk musuh jauh', 'Panah atau bola api, kalau jurusnya siap'], ['Panah, WASD', 'Jalan dan menyerang'], ['Q E Z C, numpad', 'Jalan diagonal'], ['F', 'Pakai jurus'], ['R', 'Jurus pamungkas, kalau sudah penuh'], ['X', 'Jelajah otomatis'], ['Spasi', 'Tunggu satu giliran'], ['Enter', 'Pergi ke tangga, lalu turun'], ['I', 'Buka tas'], ['1 sampai 9', 'Gunakan isi tas']];
   open('Cara main',
     el('p', {}, 'Musuh hanya bergerak kalau kamu bergerak, jadi pikirkan tiap langkah.'),
     el('div', { class: 'keys' }, ...keys.flatMap(([k, v]) => [el('b', {}, k), el('span', {}, v)])),
@@ -320,6 +365,7 @@ function menuPanel() {
 // ---------------------------------------------------------------- masukan
 
 $('act-ability').onclick = () => { auto = null; run({ type: 'ability' }); };
+$('act-ultimate').onclick = () => { auto = null; run({ type: 'ultimate' }); };
 $('act-explore').onclick = explore;
 $('act-wait').onclick = () => { auto = null; run({ type: 'wait' }); };
 $('act-stairs').onclick = useStairs;
@@ -330,7 +376,7 @@ const MOVES = {
   ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0],
   KeyQ: [-1, -1], KeyE: [1, -1], KeyZ: [-1, 1], KeyC: [1, 1], Numpad8: [0, -1], Numpad2: [0, 1], Numpad4: [-1, 0], Numpad6: [1, 0], Numpad7: [-1, -1], Numpad9: [1, -1], Numpad1: [-1, 1], Numpad3: [1, 1],
 };
-const KEYS = { KeyF: () => run({ type: 'ability' }), KeyX: explore, Space: () => run({ type: 'wait' }), Numpad5: () => run({ type: 'wait' }), Enter: useStairs, KeyI: bagPanel, Escape: menuPanel };
+const KEYS = { KeyF: () => run({ type: 'ability' }), KeyR: () => run({ type: 'ultimate' }), KeyX: explore, Space: () => run({ type: 'wait' }), Numpad5: () => run({ type: 'wait' }), Enter: useStairs, KeyI: bagPanel, Escape: menuPanel };
 let lastKey = 0;
 addEventListener('keydown', (e) => {
   if (panel.open || $('game').hidden || !g || g.over || e.ctrlKey || e.metaKey || e.altKey) return;

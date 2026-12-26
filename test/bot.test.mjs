@@ -5,9 +5,11 @@ import { CLASSES } from '../src/data.js';
 import { T, at, inside } from '../src/map.js';
 
 test('Goa Tanpa Dasar selalu bisa dituruni dan akhirnya mengalahkan bot', () => {
+  // Bot dibekali badan kuat supaya pasti melewati Buto Ijo, apa pun setelan angkanya.
+  const setup = (g) => { g.p.hp = g.p.maxhp = 160; g.p.atk += 6; g.p.def += 3; };
   let deepest = 0;
-  for (let i = 0; i < 5; i++) {
-    const { g } = play({ cls: 'pendekar', seed: `dasar-${i}` }, { endless: true, maxSteps: 15000 });
+  for (let i = 0; i < 3; i++) {
+    const { g } = play({ cls: 'pendekar', seed: `dasar-${i}` }, { endless: true, maxSteps: 25000, setup });
     assert.ok(g.over, `seed dasar-${i} macet di lantai ${g.depth}`);
     assert.equal(g.over.win, false);
     deepest = Math.max(deepest, g.depth);

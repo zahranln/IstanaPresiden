@@ -30,6 +30,7 @@ export function decide(g) {
     if (junk >= 0) return { type: 'drop', i: junk };
   }
   if (!foes.length && p.hp < p.maxhp * 0.5 && has('jamu') >= 0 && p.bag[has('jamu')].n > 2) return { type: 'use', i: has('jamu') };
+  if (p.ki >= 100 && foes.length && (foes.length > 1 || MONSTERS[foes[0].k].boss || p.hp < p.maxhp * 0.6) && (p.cls !== 'pendekar' || near.length)) return { type: 'ultimate' };
   const petReady = p.cls === 'pawang' && p.cd === 0 && (!g.ally || (foes.length && g.ally.hp < g.ally.maxhp * 0.5));
   if (petReady) return { type: 'ability' };
   if (foes.length) {
@@ -45,6 +46,11 @@ export function decide(g) {
   if (shop && g.shop.some((w) => w.price <= p.gold)) {
     if (cheb(shop, p) === 1) return { type: 'buy', i: g.shop.findIndex((w) => w.price <= p.gold) };
     const s = stepTo(g, shop.x, shop.y);
+    if (s) return { type: 'move', dx: s[0], dy: s[1] };
+  }
+  const captive = !foes.length && g.props.find((s) => s.k === 'warga' && g.explored[at(s.x, s.y)]);
+  if (captive && !seenMonsters(g).some((m) => m.awake && !m.loot)) {
+    const s = stepTo(g, captive.x, captive.y);
     if (s) return { type: 'move', dx: s[0], dy: s[1] };
   }
   const altar = g.props.find((s) => s.k === 'sesajen' && !s.used && g.explored[at(s.x, s.y)]);
@@ -65,8 +71,9 @@ export function decide(g) {
   return s ? { type: 'move', dx: s[0], dy: s[1] } : { type: 'wait' };
 }
 
-export function play(opts, { maxSteps = 12000, check, endless = false } = {}) {
+export function play(opts, { maxSteps = 12000, check, endless = false, setup } = {}) {
   const g = newGame(opts);
+  setup?.(g);
   let steps = 0, shopFull = 0;
   while (!g.over && steps++ < maxSteps) {
     let a = decide(g);

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { act, delve, foe as foeStats, newGame, promote, restCap, restore, stats, stepTo } from '../src/game.js';
+import { nextTip } from '../src/tips.js';
 import { newlyEarned, readTotals } from '../src/achievements.js';
 import { BAG_SIZE, xpFor } from '../src/data.js';
 import { DIRS, H, T, W, at } from '../src/map.js';
@@ -304,4 +305,77 @@ test('Buto Ijo di Goa Tanpa Dasar membuka tangga, bukan memenangkan game lagi', 
   while (g.perks) act(g, { type: 'perk', k: g.perks[0] });
   act(g, { type: 'descend' });
   assert.equal(g.depth, 17);
+});
+
+test('tenaga pamungkas terisi dari kemenangan dan habis saat dipakai', () => {
+  const g = room('dukun');
+  foe(g, 'tikus', 21, 15, { hp: 1 });
+  assert.equal(act(g, { type: 'ultimate' }), false);
+  act(g, { type: 'move', dx: 1, dy: 0 });
+  assert.ok(g.p.ki > 0 && g.p.ki < 100);
+  g.p.ki = 100;
+  const foes = [foe(g, 'tikus', 23, 15), foe(g, 'tikus', 17, 13)];
+  assert.equal(act(g, { type: 'ultimate' }), true);
+  assert.ok(foes.every((m) => m.hp < 20));
+  assert.ok(g.p.ki < 100);
+});
+
+test('pamungkas tidak terbuang kalau tidak ada musuh', () => {
+  for (const cls of ['pendekar', 'dukun', 'pemburu', 'pawang']) {
+    const g = room(cls); g.p.ki = 100;
+    assert.equal(act(g, { type: 'ultimate' }), false);
+    assert.equal(g.p.ki, 100);
+    foe(g, 'genderuwo', 23, 15, { hp: 60, maxhp: 60 });
+    assert.equal(act(g, { type: 'ultimate' }), true, cls);
+  }
+});
+
+test('Amuk menguatkan serangan lalu reda', () => {
+  const g = room(); g.p.ki = 100;
+  const before = stats(g).atk;
+  foe(g, 'tikus', 26, 15, { stun: 30 });
+  act(g, { type: 'ultimate' });
+  assert.ok(stats(g).atk > before);
+  for (let i = 0; i < 6; i++) act(g, { type: 'wait' });
+  assert.equal(stats(g).atk, before);
+});
+
+test('warga baru bisa dibebaskan setelah siluman di sekitarnya kalah', () => {
+  const g = room(); g.p.hp = 10;
+  g.props.push({ k: 'warga', x: 21, y: 15 });
+  const m = foe(g, 'tikus', 15, 15);
+  assert.equal(act(g, { type: 'move', dx: 1, dy: 0 }), false);
+  g.monsters.splice(g.monsters.indexOf(m), 1);
+  assert.equal(act(g, { type: 'move', dx: 1, dy: 0 }), true);
+  assert.equal(g.saved, 1);
+  assert.ok(g.p.hp > 10 && g.items.length === 2 && !g.props.length);
+});
+
+test('tuyul yang kabur tidak menghalangi pembebasan warga', () => {
+  const g = room();
+  g.props.push({ k: 'warga', x: 21, y: 15 });
+  foe(g, 'tuyul', 25, 15, { loot: 10 });
+  assert.equal(act(g, { type: 'move', dx: 1, dy: 0 }), true);
+  assert.equal(g.saved, 1);
+});
+
+test('tuyul yang kabur tidak menyumbat lorong bagi siluman lain', () => {
+  const g = room();
+  g.tiles = g.tiles.map((t, i) => (t && ((i / W) | 0) !== 15 ? T.WALL : t));
+  foe(g, 'tuyul', 23, 15, { loot: 10 });
+  const m = foe(g, 'pocong', 24, 15);
+  for (let i = 0; i < 6; i++) act(g, { type: 'wait' });
+  assert.equal(Math.abs(m.x - g.p.x), 1);
+});
+
+test('petunjuk mengikuti situasi dan tidak berulang', () => {
+  const g = room(), seen = new Set();
+  const first = nextTip(g, seen);
+  seen.add(first.id);
+  assert.equal(nextTip(g, seen), null);
+  foe(g, 'tikus', 23, 15);
+  assert.equal(nextTip(g, seen).id, 'musuh');
+  seen.add('musuh');
+  g.p.hp = 5;
+  assert.equal(nextTip(g, seen).id, 'jamu');
 });
