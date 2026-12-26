@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Goa Siluman</title>
+<meta name="claude:search" content="Goa Siluman, game roguelike berbahasa Indonesia. Pemain memilih pendekar, dukun, pemburu, atau pawang bermacan, lalu menjelajahi goa acak delapan lantai, melawan tuyul, pocong, kuntilanak, Nyi Blorong, dan Buto Ijo. Dungeon crawler giliran dengan pixel art gelap bercahaya obor, untuk layar sentuh dan keyboard.">
+<meta name="description" content="Roguelike browser bertema mitos Nusantara.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23141a1a' d='M0 0h8v8H0z'/%3E%3Cpath fill='%2384c552' d='M1 2h6v4H1z'/%3E%3Cpath fill='%23de4a32' d='M2 3h1v1H2zM5 3h1v1H5z'/%3E%3Cpath fill='%23f4ead2' d='M2 5h1v2H2zM5 5h1v2H5z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="title">
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <header>
+    <h1>Goa Siluman</h1>
+    <p>Turun delapan lantai, kalahkan Buto Ijo, dan bawa pulang mustika desa.</p>
+  </header>
+  <section id="start">
+    <div id="classes" role="radiogroup" aria-label="Pilih jagoan"></div>
+    <p id="note"></p>
+    <div class="row">
+      <button id="btn-continue" class="main" hidden>Lanjutkan</button>
+      <button id="btn-new" class="main">Masuk goa</button>
+      <button id="btn-daily">Tantangan harian</button>
+      <button id="btn-scores">Rekor</button>
+      <button id="btn-prizes">Prasasti</button>
+      <button id="btn-help">Cara main</button>
+    </div>
+  </section>
+</main>
+
+<main id="game" hidden>
+  <canvas id="view" aria-label="Peta goa. Ketuk untuk berjalan."></canvas>
+  <div id="hud">
+    <div id="vitals">
+      <div class="bar" id="hp"><i></i><b></b></div>
+      <div class="bar" id="xp"><i></i><b></b></div>
+      <div id="facts"></div>
+      <div id="status"></div>
+    </div>
+    <div id="corner">
+      <canvas id="minimap" aria-hidden="true"></canvas>
+      <button id="btn-menu">Menu</button>
+    </div>
+  </div>
+  <div id="toast" role="status"></div>
+  <button id="tip" hidden></button>
+  <div id="boss" hidden><span>Buto Ijo</span><div class="bar"><i></i></div></div>
+  <div id="bottom">
+    <div id="log" role="log" aria-live="polite"></div>
+    <div id="actions">
+      <button id="act-ability"><b></b><kbd>F</kbd></button>
+      <button id="act-ultimate"><b></b><kbd>R</kbd></button>
+      <button id="act-explore"><b>Jelajah</b><kbd>X</kbd></button>
+      <button id="act-wait"><b>Tunggu</b><kbd>Spasi</kbd></button>
+      <button id="act-stairs"><b>Tangga</b><kbd>Enter</kbd></button>
+      <button id="act-bag"><b>Tas</b><kbd>I</kbd></button>
+    </div>
+  </div>
+</main>
+
+<dialog id="panel" aria-labelledby="panel-title">
+  <h2 id="panel-title"></h2>
+  <div id="panel-body"></div>
+</dialog>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
