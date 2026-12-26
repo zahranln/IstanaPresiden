@@ -5,9 +5,10 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "start": "node tools/serve.mjs",
+    "start": "node server/index.mjs",
     "test": "node --test test/*.test.mjs",
-    "sim": "node tools/sim.mjs"
+    "sim": "node tools/sim.mjs",
+    "sim:coop": "node tools/simcoop.mjs"
   },
   "engines": { "node": ">=20" }
 }

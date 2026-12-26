@@ -1,6 +1,6 @@
 import { ELITES, MONSTERS, floorInfo } from './data.js';
 import { H, T, W, at } from './map.js';
-import { visible } from './game.js';
+import { living, team, visible } from './game.js';
 import { sprite } from './sprites.js';
 
 const A = 12; // piksel seni per petak
@@ -13,6 +13,23 @@ const THEMES = {
 };
 const noise = (x, y, s = 0) => { let n = Math.imul(x * 374761 + y * 668265 + s * 9187, 1274126177); n ^= n >>> 13; return ((Math.imul(n, 1103515245) >>> 8) & 1023) / 1023; };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+/** Warna tiap anggota regu, urut nomor jagoan. */
+export const CREW = ['#f4ead2', '#7fd1e0', '#f2bd42', '#e79ac4'];
+const crewColor = (h) => CREW[-(h.id || 0)];
+
+// Di co-op semua orang berbagi penglihatan. Keadaan dari server selalu objek baru, jadi aman diingat per objek.
+const shared = new WeakMap();
+function sight(g) {
+  if (!g.heroes) return visible(g);
+  if (!shared.has(g)) {
+    const me = g.p, all = new Set();
+    for (const h of [me, ...living(g)]) { g.p = h; for (const i of visible(g)) all.add(i); }
+    g.p = me;
+    shared.set(g, all);
+  }
+  return shared.get(g);
+}
 
 export class Renderer {
   constructor(canvas) {
@@ -121,9 +138,11 @@ export class Renderer {
     this.paintFloor(g);
     const { ctx, s } = this, u = A * s, cw = this.canvas.width, ch = this.canvas.height;
     const ease = calm.matches ? 1 : 0.3;
-    this.cam ??= { x: g.p.x, y: g.p.y };
-    this.cam.x += (g.p.x - this.cam.x) * ease * 0.6;
-    this.cam.y += (g.p.y - this.cam.y) * ease * 0.6;
+    // Yang pingsan menonton temannya.
+    const eye = g.p.down ? living(g)[0] || g.p : g.p;
+    this.cam ??= { x: eye.x, y: eye.y };
+    this.cam.x += (eye.x - this.cam.x) * ease * 0.6;
+    this.cam.y += (eye.y - this.cam.y) * ease * 0.6;
     this.shake = calm.matches || this.shake < 0.3 ? 0 : this.shake * 0.86;
     const jolt = () => (Math.random() - 0.5) * this.shake * this.dpr;
     this.ox = Math.round(cw / 2 - (this.cam.x + 0.5) * u + jolt());
@@ -132,7 +151,7 @@ export class Renderer {
     ctx.fillStyle = '#0a0e0e';
     ctx.fillRect(0, 0, cw, ch);
 
-    const see = visible(g);
+    const see = sight(g);
     const x0 = Math.max(0, Math.floor(-this.ox / u)), x1 = Math.min(W - 1, Math.floor((cw - this.ox) / u));
     const y0 = Math.max(0, Math.floor(-this.oy / u)), y1 = Math.min(H - 1, Math.floor((ch - this.oy) / u));
     const px = (x) => this.ox + x * u, py = (y) => this.oy + y * u;
@@ -144,9 +163,18 @@ export class Renderer {
       ctx.fillStyle = `rgba(230,50,35,${0.42 + Math.sin(now / 90) * 0.14})`;
       ctx.fillRect(px(x) + s, py(y) + s, u - 2 * s, u - 2 * s);
     }
-    const put = (name, x, y, { dy = 0, flash = '', alpha = 1 } = {}) => {
+    const put = (name, x, y, { dy = 0, flash = '', alpha = 1, lying = false } = {}) => {
       const c = sprite(name, flash);
       ctx.globalAlpha = alpha;
+      if (lying) {
+        ctx.save();
+        ctx.translate(Math.round(px(x) + u / 2), Math.round(py(y) + u * 0.62));
+        ctx.rotate(Math.PI / 2);
+        ctx.drawImage(c, (-c.width * s) / 2, (-c.height * s) / 2, c.width * s, c.height * s);
+        ctx.restore();
+        ctx.globalAlpha = 1;
+        return;
+      }
       ctx.drawImage(c, Math.round(px(x) + (u - c.width * s) / 2), Math.round(py(y) + u - c.height * s + dy * s), c.width * s, c.height * s);
       ctx.globalAlpha = 1;
     };
@@ -171,12 +199,14 @@ export class Renderer {
       return [p.x + (l.to[0] - x) * k, p.y + (l.to[1] - y) * k];
     };
     const crowd = g.monsters.filter((m) => see.has(at(m.x, m.y))).map((m) => ({ m, x: m.x, y: m.y }));
-    crowd.push({ x: g.p.x, y: g.p.y });
-    if (g.ally && see.has(at(g.ally.x, g.ally.y))) crowd.push({ m: { ...g.ally, awake: true }, x: g.ally.x, y: g.ally.y });
-    for (const { m, x, y } of crowd.sort((a, b) => a.y - b.y)) {
-      const [ax, ay] = actor(m ? m.id : 0, x, y);
+    for (const h of team(g)) {
+      crowd.push({ h, x: h.x, y: h.y });
+      if (h.ally && see.has(at(h.ally.x, h.ally.y))) crowd.push({ m: { ...h.ally, awake: true }, x: h.ally.x, y: h.ally.y });
+    }
+    for (const { m, h, x, y } of crowd.sort((a, b) => a.y - b.y)) {
+      const [ax, ay] = actor(m ? m.id : h.id || 0, x, y);
       const hitNow = this.fx.some((f) => f.k === 'text' && f.x === x && f.y === y && now - f.at < 90 && /\d/.test(f.text) && f.text[0] !== '+');
-      const bob = !m || m.awake ? Math.round((Math.sin(now / 260 + (m ? m.id : 0)) + 1) / 2) * -0.5 : 0;
+      const bob = h?.down ? 0 : !m || m.awake ? Math.round((Math.sin(now / 260 + (m ? m.id : 0)) + 1) / 2) * -0.5 : 0;
       const float = m && ['kunti', 'kuyang'].includes(m.k) ? -2 : 0;
       shade(ax, ay, MONSTERS[m?.k]?.boss ? 14 : 8);
       if (m?.elite) {
@@ -184,9 +214,10 @@ export class Renderer {
         const glow = 0.55 + Math.sin(now / 220) * 0.25;
         for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) put(m.k, ax + i / A, ay, { dy: bob + float - 0.5 + j, flash: ELITES[m.elite].color, alpha: glow });
       }
-      const fury = m ? m.k === 'macan' && m.fury > 0 : g.p.fury > 0;
-      if (fury) for (const [i, j] of [[-1, 0], [1, 0], [0, -1]]) put(m ? m.k : g.p.cls, ax + i / A, ay, { dy: bob - 0.5 + j, flash: '#ffd45e', alpha: 0.6 + Math.sin(now / 90) * 0.3 });
-      put(m ? m.k : g.p.cls, ax, ay, { dy: bob + float - 0.5, flash: hitNow ? '#fff4dc' : '', alpha: !m && g.p.hidden ? 0.45 : g.over && !m && !g.over.win ? 0.3 : 1 });
+      const fury = m ? m.k === 'macan' && m.fury > 0 : h.fury > 0;
+      if (fury) for (const [i, j] of [[-1, 0], [1, 0], [0, -1]]) put(m ? m.k : h.cls, ax + i / A, ay, { dy: bob - 0.5 + j, flash: '#ffd45e', alpha: 0.6 + Math.sin(now / 90) * 0.3 });
+      put(m ? m.k : h.cls, ax, ay, { dy: bob + float - 0.5, flash: hitNow ? '#fff4dc' : '', alpha: h?.hidden ? 0.45 : h && g.over && !g.over.win ? 0.3 : 1, lying: h?.down });
+      if (h && g.heroes) this.badge(h, h === g.p, px(ax), py(ay), u, s, now);
       if (!m) continue;
       const top = py(ay) + u - sprite(m.k).height * s - 3 * s + float * s;
       if (m.hp < m.maxhp) {
@@ -200,12 +231,23 @@ export class Renderer {
     ctx.strokeStyle = '#ff5a3c'; ctx.lineWidth = s;
     for (const [x, y] of g.danger) ctx.strokeRect(px(x) + s * 1.5, py(y) + s * 1.5, u - 3 * s, u - 3 * s);
 
-    this.light(px(this.pos.get(0).x) + u / 2, py(this.pos.get(0).y) + u / 2, u, now, cw, ch);
+    const lamp = this.pos.get(eye.id || 0);
+    this.light(px(lamp.x) + u / 2, py(lamp.y) + u / 2, u, now, cw, ch);
     if (this.hover && g.explored[at(...this.hover)]) {
       ctx.strokeStyle = '#f4ead288'; ctx.lineWidth = s;
       ctx.strokeRect(px(this.hover[0]) + s / 2, py(this.hover[1]) + s / 2, u - s, u - s);
     }
     this.effects(now, px, py, u, s, put);
+  }
+
+  /** Nama dan sisa nyawa teman seregu, supaya tidak tertukar kalau jagoannya sama. */
+  badge(h, mine, x, y, u, s, now) {
+    const { ctx } = this, top = y + u - sprite(h.cls).height * s - 3 * s;
+    if (h.down) return this.label('Tolong!', x + u / 2, y - 2 * s + Math.sin(now / 200) * s, 7 * s, '#ff9a86');
+    if (mine) return;
+    ctx.fillStyle = '#150d12'; ctx.fillRect(x + s, top, u - 2 * s, 2 * s);
+    ctx.fillStyle = crewColor(h); ctx.fillRect(x + s, top, Math.max(s, ((u - 2 * s) * h.hp) / h.maxhp), 2 * s);
+    this.label(h.name, x + u / 2, top - 4 * s, 5.5 * s, crewColor(h));
   }
 
   torch(x, y, s, now) {
@@ -264,7 +306,7 @@ export class Renderer {
   }
 
   minimap(canvas, g) {
-    const c = canvas.getContext('2d'), see = visible(g), k = 3;
+    const c = canvas.getContext('2d'), see = sight(g), k = 3;
     canvas.width = W * k; canvas.height = H * k;
     const dot = (x, y, col) => { c.fillStyle = col; c.fillRect(x * k, y * k, k, k); };
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -274,7 +316,12 @@ export class Renderer {
     }
     for (const i of [...g.items, ...g.props]) if (g.explored[at(i.x, i.y)]) dot(i.x, i.y, i.k === 'mbok' ? '#d58aa6' : i.k === 'sesajen' ? '#b08ac0' : i.k === 'warga' ? '#9be36b' : '#f2bd42');
     for (const m of g.monsters) if (see.has(at(m.x, m.y))) dot(m.x, m.y, '#de4a32');
-    if (g.ally) dot(g.ally.x, g.ally.y, '#84c552');
+    for (const h of team(g)) if (h.ally) dot(h.ally.x, h.ally.y, '#84c552');
+    for (const h of team(g)) {
+      if (h === g.p) continue;
+      c.fillStyle = h.down ? '#ff5a3c' : crewColor(h);
+      c.fillRect(h.x * k - 1, h.y * k - 1, k + 2, k + 2);
+    }
     c.fillStyle = '#fff'; c.fillRect(g.p.x * k - 1, g.p.y * k - 1, k + 2, k + 2);
   }
 }
