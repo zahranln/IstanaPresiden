@@ -4,6 +4,17 @@ import { play } from '../tools/bot.mjs';
 import { CLASSES } from '../src/data.js';
 import { T, at, inside } from '../src/map.js';
 
+test('Goa Tanpa Dasar selalu bisa dituruni dan akhirnya mengalahkan bot', () => {
+  let deepest = 0;
+  for (let i = 0; i < 5; i++) {
+    const { g } = play({ cls: 'pendekar', seed: `dasar-${i}` }, { endless: true, maxSteps: 15000 });
+    assert.ok(g.over, `seed dasar-${i} macet di lantai ${g.depth}`);
+    assert.equal(g.over.win, false);
+    deepest = Math.max(deepest, g.depth);
+  }
+  assert.ok(deepest > 8);
+});
+
 // Bot memainkan game utuh; aturan dasar diperiksa setelah setiap aksi.
 for (const cls of Object.keys(CLASSES)) {
   test(`${cls}: game utuh selalu selesai dan state-nya selalu wajar`, () => {

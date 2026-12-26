@@ -10,10 +10,12 @@ export const ACHIEVEMENTS = {
   tuyul: { name: 'Kembalikan Uangku', desc: 'Tumbangkan 5 tuyul dalam satu petualangan.', test: (g) => g.slain.tuyul >= 5 },
   sesajen: { name: 'Akrab dengan Altar', desc: 'Memberi sesajen 3 kali dalam satu petualangan.', test: (g) => g.offered >= 3 },
   nekat: { name: 'Di Ujung Tanduk', desc: 'Kalahkan bos dengan sisa nyawa di bawah 20%.', test: (g) => g.events.some((e) => e.t === 'die' && ['blorong', 'buto'].includes(e.k)) && !(g.over && !g.over.win) && g.p.hp < g.p.maxhp * 0.2 },
-  seratus: { name: 'Pembasmi', desc: 'Tumbangkan 100 siluman sepanjang hidupmu.', test: (g, total) => total.kills + g.kills >= 100 },
+  seratus: { name: 'Pembasmi', desc: 'Tumbangkan 100 siluman sepanjang hidupmu.', test: (g, total) => total.kills + g.kills - (g.banked || 0) >= 100 },
   menang: { name: 'Pahlawan Desa', desc: 'Bawa pulang mustika.', test: (g) => !!g.over?.win },
   bersih: { name: 'Tangan Bersih', desc: 'Menang tanpa pernah memberi sesajen.', test: (g) => !!g.over?.win && !g.offered },
   kilat: { name: 'Lari dari Gelap', desc: 'Menang dalam 1.200 giliran.', test: (g) => !!g.over?.win && g.turn <= 1200 },
+  pilihan: { name: 'Bukan Siluman Biasa', desc: 'Tumbangkan 5 siluman pilihan dalam satu petualangan.', test: (g) => g.elites >= 5 },
+  dasar: { name: 'Tak Ada Dasarnya', desc: 'Capai lantai 12 di Goa Tanpa Dasar.', test: (g) => g.depth >= 12 },
   semua: { name: 'Empat Penjuru', desc: 'Menang dengan keempat jagoan.', test: (g, total) => !!g.over?.win && Object.keys(CLASSES).every((k) => k === g.p.cls || total.wins.includes(k)) },
 };
 

@@ -1,10 +1,10 @@
-import { CLASSES, FLOORS, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, offerPrice, xpFor } from './data.js';
+import { CLASSES, ELITES, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, TRAITS, floorInfo, offerPrice, xpFor } from './data.js';
 import { T, at } from './map.js';
-import { act, exploreTarget, isStack, itemName, monsterAt, newGame, offerable, restore, score, seenMonsters, stairs, stats, stepTo } from './game.js';
+import { act, delve, exploreTarget, isStack, itemName, monsterAt, newGame, offerable, restore, score, seenMonsters, stairs, stats, stepTo } from './game.js';
 import { Renderer, drawTitle } from './render.js';
 import { sprite } from './sprites.js';
 import { ACHIEVEMENTS, newlyEarned, readTotals } from './achievements.js';
-import { playEvents, sound } from './audio.js';
+import { playEvents, setMusic, sound } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -17,6 +17,7 @@ let g = null, cls = store.get('cls') || 'pendekar', auto = null, lastStep = 0;
 let totals = readTotals(store.get('totals'));
 if (!CLASSES[cls]) cls = 'pendekar';
 sound.on = store.get('mute') !== '1';
+sound.music = store.get('music') !== '0';
 const view = new Renderer($('view'));
 
 /** Buat elemen: el('p', { class: 'x', onclick }, 'teks', anak...). Teks selalu aman dari HTML. */
@@ -39,6 +40,7 @@ const icon = (k) => {
 
 function showTitle() {
   auto = null;
+  setMusic(null);
   $('game').hidden = true;
   $('title').hidden = false;
   const saved = restore(store.get('save'));
@@ -60,8 +62,10 @@ function begin(game) {
   $('title').hidden = true;
   $('game').hidden = false;
   refresh();
+  tune();
   if (g.perks) perkPanel();
 }
+const tune = () => setMusic(g.over ? null : boss() ? 'tahta' : floorInfo(g.depth).theme);
 const start = (daily) => begin(newGame({ cls, daily, seed: daily ? `harian-${today()}` : `${Date.now()}-${Math.random()}` }));
 
 function confirmNew(daily) {
@@ -88,6 +92,7 @@ function run(action) {
   if (g.events.some((e) => e.t === 'shop')) { auto = null; shopPanel(); }
   if (g.events.some((e) => e.t === 'altar')) { auto = null; altarPanel(); }
   award();
+  tune();
   // Jalan otomatis berhenti begitu ada yang perlu diperhatikan.
   if (g.p.hp < hp || g.depth !== depth || g.perks || g.over || seenMonsters(g).some((m) => !known.has(m.id))) auto = null;
   if (g.over) finish(); else store.set('save', JSON.stringify(g));
@@ -152,10 +157,11 @@ function hint(text) {
 function finish() {
   store.del('save');
   const list = scores();
-  list.push({ s: score(g), cls: g.p.cls, depth: g.depth, win: g.over.win, by: g.over.by, daily: g.daily, day: today() });
+  list.push({ s: score(g), cls: g.p.cls, depth: g.depth, win: g.over.win, by: g.over.by, daily: g.daily, day: today(), deep: !!g.endless });
   list.sort((a, b) => b.s - a.s);
   store.set('scores', JSON.stringify(list.slice(0, 10)));
-  totals.kills += g.kills;
+  totals.kills += g.kills - (g.banked || 0);
+  g.banked = g.kills;
   if (g.over.win && !totals.wins.includes(g.p.cls)) totals.wins.push(g.p.cls);
   store.set('totals', JSON.stringify(totals));
   setTimeout(endPanel, 900);
@@ -164,12 +170,14 @@ function scores() { try { const l = JSON.parse(store.get('scores')); return Arra
 
 // ---------------------------------------------------------------- HUD
 
+const boss = () => g.monsters.find((m) => MONSTERS[m.k].boss && m.awake);
+
 function refresh() {
   const { p } = g, s = stats(g), need = xpFor(p.level);
   const bar = (id, part, text) => { $(id).querySelector('i').style.width = `${Math.min(100, part * 100)}%`; $(id).querySelector('b').textContent = text; };
   bar('hp', p.hp / p.maxhp, `${p.hp} / ${p.maxhp}`);
   bar('xp', p.xp / need, `Level ${p.level}`);
-  $('facts').replaceChildren(`Lantai ${g.depth}, ${FLOORS[g.depth - 1].name} `, el('br'), el('em', {}, `${p.gold} kepeng`));
+  $('facts').replaceChildren(`Lantai ${g.depth}, ${floorInfo(g.depth).name} `, el('br'), el('em', {}, `${p.gold} kepeng`));
   $('status').replaceChildren(...[p.poison && el('span', { class: 'bad' }, `Racun ${p.poison}`), p.hidden && el('span', {}, `Tak terlihat ${p.hidden}`), g.ally && el('span', {}, `Macan ${g.ally.hp}/${g.ally.maxhp}`)].filter(Boolean));
   const a = $('act-ability');
   a.querySelector('b').textContent = CLASSES[p.cls].ability.name + (p.cd ? ` (${p.cd})` : '');
@@ -180,10 +188,12 @@ function refresh() {
   $('act-stairs').className = onStairs ? 'main' : '';
   $('act-stairs').disabled = !stairs(g);
   $('log').replaceChildren(...g.log.slice(-3).map((l) => el('p', { class: `${l.kind}${l.turn >= g.turn - 1 ? ' new' : ''}` }, l.text)));
-  const boss = g.monsters.find((m) => MONSTERS[m.k].boss && m.awake);
-  $('boss').hidden = !boss;
-  if (boss) $('boss').firstElementChild.textContent = MONSTERS[boss.k].name;
-  if (boss) $('boss').querySelector('i').style.width = `${(boss.hp / boss.maxhp) * 100}%`;
+  const b = boss();
+  $('boss').hidden = !b;
+  if (b) {
+    $('boss').firstElementChild.textContent = MONSTERS[b.k].name;
+    $('boss').querySelector('i').style.width = `${(b.hp / b.maxhp) * 100}%`;
+  }
   view.minimap($('minimap'), g);
 }
 
@@ -213,7 +223,7 @@ function describe(i) {
   if (d.crit) bits.push(`kritis ${pct(d.crit)}`);
   if (d.dodge) bits.push(`menghindar ${pct(d.dodge)}`);
   if (d.power) bits.push(`kekuatan jurus ${pct(d.power)}`);
-  return `${bits.join(', ')}.`;
+  return `${bits.join(', ')}.${d.trait ? ` ${TRAITS[d.trait]}` : ''}`;
 }
 const itemRow = (i, ...buttons) => el('div', { class: 'item' }, icon(i.k), el('div', {}, el('b', {}, itemName(i) + (i.n > 1 ? ` ×${i.n}` : '')), el('span', {}, describe(i))), buttons.length ? el('div', { class: 'do' }, ...buttons) : null);
 
@@ -260,17 +270,29 @@ function perkPanel() {
 
 function endPanel() {
   const fig = (n, label) => el('div', {}, el('b', {}, n), label);
-  open(g.over.win ? 'Desa selamat!' : 'Kamu gugur',
-    el('p', {}, g.over.win ? `${CLASSES[g.p.cls].name} pulang membawa mustika. Buto Ijo tinggal cerita.` : `${CLASSES[g.p.cls].name} tumbang karena ${g.over.by} di lantai ${g.depth}, ${FLOORS[g.depth - 1].name}.`),
+  const { win } = g.over;
+  open(win ? 'Desa selamat!' : 'Kamu gugur',
+    el('p', {}, g.over.win ? `${CLASSES[g.p.cls].name} pulang membawa mustika. Buto Ijo tinggal cerita.` : `${CLASSES[g.p.cls].name} tumbang karena ${g.over.by} di lantai ${g.depth}, ${floorInfo(g.depth).name}.`),
     el('div', { class: 'figures' }, fig(score(g), 'Skor'), fig(g.kills, 'Siluman tumbang'), fig(g.p.level, 'Level'), fig(g.turn, 'Giliran')),
-    el('div', { class: 'row' }, el('button', { class: 'main', onclick() { close(); start(false); } }, 'Main lagi'), el('button', { onclick() { close(); showTitle(); } }, 'Layar judul')));
+    win ? el('p', {}, 'Di balik singgasana ada celah yang menurun. Kamu bisa terus ke Goa Tanpa Dasar dengan semua bekalmu, sejauh yang kamu sanggup. Skor kemenanganmu sudah tercatat.') : null,
+    el('div', { class: 'row' }, win ? el('button', { class: 'main', onclick() { close(); deeper(); } }, 'Terus turun') : null, el('button', { class: win ? '' : 'main', onclick() { close(); start(false); } }, 'Main lagi'), el('button', { onclick() { close(); showTitle(); } }, 'Layar judul')));
   locked = true;
+}
+
+function deeper() {
+  delve(g);
+  view.reset();
+  playEvents([{ t: 'floor' }]);
+  store.set('save', JSON.stringify(g));
+  award();
+  refresh();
+  tune();
 }
 
 function scorePanel() {
   const list = scores();
   open('Rekor', ...(list.length ? list.map((r) => el('div', { class: 'item' }, icon(CLASSES[r.cls] ? r.cls : 'pendekar'),
-    el('div', {}, el('b', {}, String(r.s)), el('span', {}, `${r.win ? 'Menang' : `Gugur di lantai ${r.depth} karena ${r.by}`}, ${r.day}${r.daily ? ', tantangan harian' : ''}`)))) : [el('p', {}, 'Belum ada rekor. Selesaikan satu petualangan dulu.')]), closeRow());
+    el('div', {}, el('b', {}, String(r.s)), el('span', {}, `${r.win ? 'Menang' : r.deep ? `Goa Tanpa Dasar sampai lantai ${r.depth}` : `Gugur di lantai ${r.depth} karena ${r.by}`}, ${r.day}${r.daily ? ', tantangan harian' : ''}`)))) : [el('p', {}, 'Belum ada rekor. Selesaikan satu petualangan dulu.')]), closeRow());
 }
 
 function helpPanel() {
@@ -281,6 +303,7 @@ function helpPanel() {
     el('h3', {}, 'Supaya umur panjang'),
     el('p', {}, 'Menunggu hanya memulihkan setengah nyawa. Sisanya dari jamu dan naik level.'),
     el('p', {}, 'Musuh yang tidur kena serangan kritis. Lorong sempit mencegahmu dikepung.'),
+    el('p', {}, `Siluman berpendar adalah siluman pilihan dan selalu menjatuhkan barang. ${Object.values(ELITES).map((e) => `${e.name}: ${e.desc}`).join('. ')}.`),
     el('h3', {}, 'Penghuni goa'), ...Object.entries(MONSTERS).map(([k, m]) => el('div', { class: 'item' }, icon(k), el('div', {}, el('b', {}, m.name), el('span', {}, m.desc)))),
     closeRow());
 }
@@ -288,7 +311,8 @@ function helpPanel() {
 function menuPanel() {
   open('Menu', ...[
     ['Lanjut main', close], ['Cara main', helpPanel], ['Prasasti', prizePanel],
-    [`Suara: ${sound.on ? 'nyala' : 'mati'}`, () => { sound.on = !sound.on; store.set('mute', sound.on ? '0' : '1'); menuPanel(); }],
+    [`Suara: ${sound.on ? 'nyala' : 'mati'}`, () => { sound.on = !sound.on; store.set('mute', sound.on ? '0' : '1'); tune(); menuPanel(); }],
+    [`Musik: ${sound.music ? 'nyala' : 'mati'}`, () => { sound.music = !sound.music; store.set('music', sound.music ? '1' : '0'); tune(); menuPanel(); }],
     ['Simpan dan keluar', () => { close(); showTitle(); }],
   ].map(([t, onclick]) => el('button', { class: 'pick', onclick }, t)));
 }

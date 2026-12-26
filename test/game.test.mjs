@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { act, newGame, restCap, restore, stats, stepTo } from '../src/game.js';
+import { act, delve, foe as foeStats, newGame, promote, restCap, restore, stats, stepTo } from '../src/game.js';
 import { newlyEarned, readTotals } from '../src/achievements.js';
 import { BAG_SIZE, xpFor } from '../src/data.js';
 import { DIRS, H, T, W, at } from '../src/map.js';
@@ -235,4 +235,73 @@ test('prasasti diberikan sekali dan catatan rusak tidak bikin error', () => {
   total.wins = ['pendekar', 'dukun', 'pemburu'];
   g.p.cls = 'pawang'; g.over = { win: true };
   assert.ok(newlyEarned(g, total).includes('semua'));
+});
+
+const wield = (g, k) => { g.p.weapon = { k, plus: 0 }; };
+
+test('tombak menembus ke musuh di belakang, golok tidak', () => {
+  for (const [k, pierces] of [['tombak', true], ['golok', false]]) {
+    const g = room(); wield(g, k);
+    foe(g, 'tikus', 21, 15, { stun: 5 });
+    const back = foe(g, 'tikus', 22, 15, { stun: 5 });
+    act(g, { type: 'move', dx: 1, dy: 0 });
+    assert.equal(back.hp < 20, pierces, k);
+  }
+});
+
+test('racun keris tetap menggerogoti setelah serangan, dan bisa membunuh', () => {
+  const g = room(); wield(g, 'keris');
+  const m = foe(g, 'genderuwo', 21, 15, { hp: 40, maxhp: 40, stun: 9 });
+  act(g, { type: 'move', dx: 1, dy: 0 });
+  const after = m.hp;
+  act(g, { type: 'wait' });
+  assert.ok(m.hp < after);
+  m.hp = 1;
+  act(g, { type: 'wait' });
+  assert.ok(!g.monsters.includes(m));
+  assert.equal(g.kills, 1);
+});
+
+test('siluman pilihan lebih kuat dan selalu menjatuhkan barang', () => {
+  for (const kind of ['ganas', 'gesit', 'kebal']) {
+    const g = room(), plain = foe(g, 'pocong', 12, 6), m = foe(g, 'pocong', 21, 15, { stun: 5 });
+    promote(g, m, kind);
+    const a = foeStats(plain), b = foeStats(m);
+    assert.ok(m.maxhp > plain.maxhp && b.atk + b.def + b.speed >= a.atk + a.def + a.speed);
+    m.hp = 1;
+    act(g, { type: 'move', dx: 1, dy: 0 });
+    assert.equal(g.items.length, 1, kind);
+    assert.equal(g.elites, 1);
+  }
+});
+
+test('Goa Tanpa Dasar hanya terbuka setelah menang, dan makin dalam makin kuat', () => {
+  const g = newGame({ seed: 'dalam' });
+  assert.equal(delve(g), false);
+  g.depth = 8; g.over = { win: true };
+  assert.equal(delve(g), true);
+  assert.deepEqual([g.depth, g.over, g.endless], [9, null, true]);
+  const guards = {};
+  for (let d = 9; d < 25; d++) {
+    const b = g.monsters.find((m) => m.k === 'buto' || m.k === 'blorong');
+    if (b) guards[d] = b.k;
+    assert.ok(g.monsters.every((m) => m.pow > 1));
+    g.monsters = [];
+    const s = g.tiles.indexOf(T.STAIRS);
+    g.p.x = s % W; g.p.y = (s / W) | 0;
+    act(g, { type: 'descend' });
+  }
+  assert.deepEqual(guards, { 12: 'blorong', 16: 'buto', 20: 'blorong', 24: 'buto' });
+});
+
+test('Buto Ijo di Goa Tanpa Dasar membuka tangga, bukan memenangkan game lagi', () => {
+  const g = room(); g.depth = 16; g.endless = true;
+  g.tiles[at(20, 15)] = T.STAIRS;
+  foe(g, 'buto', 21, 15, { hp: 1, stun: 5 });
+  assert.equal(act(g, { type: 'descend' }), false);
+  act(g, { type: 'move', dx: 1, dy: 0 });
+  assert.ok(!g.items.some((i) => i.k === 'mustika'));
+  while (g.perks) act(g, { type: 'perk', k: g.perks[0] });
+  act(g, { type: 'descend' });
+  assert.equal(g.depth, 17);
 });

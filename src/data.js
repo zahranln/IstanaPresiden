@@ -13,6 +13,20 @@ export const FLOORS = [
   { name: 'Singgasana Buto Ijo', theme: 'tahta' },
 ];
 
+const DEEP_THEMES = ['batu', 'air', 'kubur', 'akar'];
+/** Nama dan tema lantai. Di bawah lantai 8 temanya berputar tanpa akhir. */
+export const floorInfo = (depth) => FLOORS[depth - 1] || { name: 'Goa Tanpa Dasar', theme: DEEP_THEMES[(depth - LAST_DEPTH - 1) % 4] };
+
+/** Pengali kekuatan siluman di bawah lantai 8. */
+export const deepScale = (depth) => 1 + Math.max(0, depth - LAST_DEPTH) * 0.14;
+
+// Siluman pilihan: langka, lebih kuat, dan selalu menjatuhkan barang.
+export const ELITES = {
+  ganas: { name: 'Ganas', atk: 1.35, hp: 1.3, speed: 1, def: 0, color: '#ff5a3c', desc: 'pukulannya jauh lebih sakit' },
+  gesit: { name: 'Gesit', atk: 1, hp: 1.2, speed: 1.45, def: 0, color: '#6fe0d2', desc: 'bergerak lebih sering' },
+  kebal: { name: 'Kebal', atk: 1, hp: 1.6, speed: 1, def: 2, color: '#f2bd42', desc: 'nyawa dan pertahanannya tebal' },
+};
+
 export const CLASSES = {
   pendekar: {
     name: 'Pendekar', hp: 34, atk: 5, def: 1, crit: 0.05, dodge: 0.03,
@@ -56,7 +70,7 @@ export const MONSTERS = {
   leak: { name: 'Leak', hp: 32, atk: 15, def: 1, xp: 19, speed: 90, depth: [5, 8], w: 6, ai: 'tembak', desc: 'Menyemburkan api dari jauh. Dekati secepatnya.' },
   genderuwo: { name: 'Genderuwo', hp: 64, atk: 20, def: 3, xp: 28, speed: 85, depth: [6, 8], w: 6, ai: 'pental', desc: 'Pukulannya bisa mementalkanmu.' },
   blorong: { name: 'Nyi Blorong', hp: 75, atk: 9, def: 2, xp: 45, speed: 100, depth: [99, 99], w: 0, ai: 'blorong', boss: true, desc: 'Menjaga tangga lantai 4. Bisanya menyembur lurus, jadi menyingkirlah ke samping.' },
-  buto: { name: 'Buto Ijo', hp: 280, atk: 23, def: 4, xp: 150, speed: 100, depth: [99, 99], w: 0, ai: 'bos', boss: true, desc: 'Jauhi petak merah sebelum hantamannya jatuh.' },
+  buto: { name: 'Buto Ijo', hp: 330, atk: 24, def: 4, xp: 150, speed: 100, depth: [99, 99], w: 0, ai: 'bos', boss: true, desc: 'Jauhi petak merah sebelum hantamannya jatuh.' },
 };
 
 export const ITEMS = {
@@ -65,11 +79,11 @@ export const ITEMS = {
   tongkat: { slot: 'weapon', name: 'Tongkat Rotan', atk: 1, power: 0.1, tier: 0 },
   cambuk: { slot: 'weapon', name: 'Cambuk', atk: 1, power: 0.1, tier: 0 },
   golok: { slot: 'weapon', name: 'Golok', atk: 2, tier: 1 },
-  keris: { slot: 'weapon', name: 'Keris', atk: 3, crit: 0.1, tier: 2 },
-  tombak: { slot: 'weapon', name: 'Tombak', atk: 4, tier: 3 },
-  kujang: { slot: 'weapon', name: 'Kujang', atk: 5, crit: 0.08, tier: 4 },
+  keris: { slot: 'weapon', name: 'Keris', atk: 3, crit: 0.1, trait: 'bisa', tier: 2 },
+  tombak: { slot: 'weapon', name: 'Tombak', atk: 4, trait: 'tembus', tier: 3 },
+  kujang: { slot: 'weapon', name: 'Kujang', atk: 5, crit: 0.08, trait: 'ganda', tier: 4 },
   tkpusaka: { slot: 'weapon', name: 'Tongkat Pusaka', atk: 3, power: 0.45, tier: 4 },
-  gada: { slot: 'weapon', name: 'Gada Rujakpala', atk: 8, tier: 6 },
+  gada: { slot: 'weapon', name: 'Gada Rujakpala', atk: 8, trait: 'pening', tier: 6 },
   // zirah
   lurik: { slot: 'armor', name: 'Baju Lurik', def: 1, tier: 0 },
   rompi: { slot: 'armor', name: 'Rompi Kulit', def: 2, tier: 2 },
@@ -90,6 +104,13 @@ export const ITEMS = {
   peta: { name: 'Peta Lontar', w: 3, price: 20, desc: 'Membuka seluruh peta lantai ini.' },
   asah: { name: 'Batu Asah', w: 3, price: 45, desc: 'Senjata yang dipakai +1.' },
   benang: { name: 'Benang Tujuh Warna', w: 3, price: 45, desc: 'Zirah yang dipakai +1.' },
+};
+
+export const TRAITS = {
+  bisa: 'Meracuni musuh selama 3 giliran.',
+  tembus: 'Ikut menusuk musuh di belakang sasaran.',
+  ganda: 'Peluang 25% menebas dua kali.',
+  pening: 'Peluang 25% membuat musuh pingsan.',
 };
 
 export const PERKS = {

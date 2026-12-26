@@ -1,4 +1,4 @@
-import { FLOORS, MONSTERS } from './data.js';
+import { ELITES, MONSTERS, floorInfo } from './data.js';
 import { H, T, W, at } from './map.js';
 import { visible } from './game.js';
 import { sprite } from './sprites.js';
@@ -75,7 +75,7 @@ export class Renderer {
     const key = `${g.seed}:${g.depth}`;
     if (key === this.floorKey) return;
     this.floorKey = key;
-    const c = this.floor.getContext('2d'), th = THEMES[FLOORS[g.depth - 1].theme], theme = FLOORS[g.depth - 1].theme;
+    const c = this.floor.getContext('2d'), { theme } = floorInfo(g.depth), th = THEMES[theme];
     const dot = (x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
     this.torches = [];
     c.clearRect(0, 0, W * A, H * A);
@@ -177,6 +177,11 @@ export class Renderer {
       const bob = !m || m.awake ? Math.round((Math.sin(now / 260 + (m ? m.id : 0)) + 1) / 2) * -0.5 : 0;
       const float = m && ['kunti', 'kuyang'].includes(m.k) ? -2 : 0;
       shade(ax, ay, MONSTERS[m?.k]?.boss ? 14 : 8);
+      if (m?.elite) {
+        // Pendar satu piksel di sekeliling siluman pilihan.
+        const glow = 0.55 + Math.sin(now / 220) * 0.25;
+        for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) put(m.k, ax + i / A, ay, { dy: bob + float - 0.5 + j, flash: ELITES[m.elite].color, alpha: glow });
+      }
       put(m ? m.k : g.p.cls, ax, ay, { dy: bob + float - 0.5, flash: hitNow ? '#fff4dc' : '', alpha: !m && g.p.hidden ? 0.45 : g.over && !m && !g.over.win ? 0.3 : 1 });
       if (!m) continue;
       const top = py(ay) + u - sprite(m.k).height * s - 3 * s + float * s;

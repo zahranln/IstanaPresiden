@@ -1,7 +1,7 @@
 // Aturan game. Tidak menyentuh DOM, dan seluruh state berupa JSON polos
 // sehingga save game cukup JSON.stringify(g).
 import { chance, hashSeed, int, pick, rand, shuffle, weighted } from './rng.js';
-import { BAG_SIZE, CLASSES, FLOORS, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, offerPrice, petStats, xpFor } from './data.js';
+import { BAG_SIZE, CLASSES, ELITES, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, deepScale, floorInfo, offerPrice, petStats, xpFor } from './data.js';
 import { DIRS, H, T, W, at, distances, fov, generate, inside } from './map.js';
 
 export const VERSION = 1;
@@ -32,8 +32,8 @@ export function newGame({ cls = 'pendekar', seed = String(Date.now()), daily = f
 
 function enterFloor(g) {
   g.depth++;
-  const arena = g.depth === LAST_DEPTH;
-  const map = generate(g, { arena, theme: FLOORS[g.depth - 1].theme });
+  const arena = g.depth === LAST_DEPTH, deep = g.depth > LAST_DEPTH;
+  const map = generate(g, { arena, theme: floorInfo(g.depth).theme });
   Object.assign(g, { tiles: map.tiles, explored: new Array(W * H).fill(0), monsters: [], items: [], props: [], danger: [], shop: null });
   [g.p.x, g.p.y] = map.start;
   if (g.ally) [g.ally.x, g.ally.y] = beside(g);
@@ -43,12 +43,13 @@ function enterFloor(g) {
     const boss = spawn(g, 'buto', ...map.end);
     boss.awake = false;
   } else {
-    const count = 4 + Math.floor(g.depth * 1.1) + int(g, 0, 2);
+    const count = 4 + Math.floor(Math.min(g.depth, 11) * 1.1) + int(g, 0, 2);
     for (let n = 0; n < count; n++) {
       const s = spot((i) => i !== 0);
       if (!s) continue;
       const k = rollMonster(g);
-      spawn(g, k, ...s);
+      const m = spawn(g, k, ...s);
+      if (g.depth > 1 && chance(g, 0.06 + Math.min(g.depth, 14) * 0.01)) promote(g, m);
       if (k === 'tikus') for (const [dx, dy] of DIRS) if (free(g, s[0] + dx, s[1] + dy) && chance(g, 0.2)) { spawn(g, k, s[0] + dx, s[1] + dy); break; }
     }
     const loot = 3 + int(g, 0, 1);
@@ -56,21 +57,22 @@ function enterFloor(g) {
     for (let n = 0; n < 3; n++) drop(g, { k: 'kepeng', n: int(g, 5, 10) + g.depth * 3 }, spot());
     const chest = spot((i) => i !== 0);
     if (chest) g.props.push({ k: 'peti', x: chest[0], y: chest[1] });
-    if (g.depth > 2) for (let n = 0; n < g.depth; n++) {
+    if (g.depth > 2) for (let n = 0; n < Math.min(g.depth, 10); n++) {
       const s = spot((i) => i !== 0);
       if (s && roomy(g, ...s)) g.tiles[at(...s)] = T.TRAP;
     }
-    if (g.depth === MIDBOSS_DEPTH) {
+    // Di Goa Tanpa Dasar, tiap empat lantai ada penjaga tangga bergantian.
+    if (g.depth === MIDBOSS_DEPTH || (deep && g.depth % 4 === 0)) {
       const s = freeNear(g, ...map.end);
-      if (s) spawn(g, 'blorong', ...s);
+      if (s) spawn(g, g.depth % 8 === 0 ? 'buto' : 'blorong', ...s);
     }
-    if (ALTAR_DEPTHS.includes(g.depth)) {
+    if (ALTAR_DEPTHS.includes(g.depth) || (deep && g.depth % 4 === 2)) {
       const s = roomySpot(g, spot((i) => i !== 0 && i !== map.endRoom));
       if (s) g.props.push({ k: 'sesajen', x: s[0], y: s[1] });
     }
-    if (g.depth === 3 || g.depth === 5 || g.depth === 7) openShop(g, spot((i) => i !== 0 && i !== map.endRoom));
+    if (g.depth === 3 || g.depth === 5 || g.depth === 7 || (deep && g.depth % 2)) openShop(g, spot((i) => i !== 0 && i !== map.endRoom));
   }
-  say(g, `Lantai ${g.depth}: ${FLOORS[g.depth - 1].name}.`, 'penting');
+  say(g, `Lantai ${g.depth}: ${floorInfo(g.depth).name}.`, 'penting');
   g.events.push({ t: 'floor' });
   look(g);
 }
@@ -108,7 +110,8 @@ function freeSpot(g, rooms) {
 }
 
 function rollMonster(g) {
-  const list = Object.keys(MONSTERS).filter((k) => MONSTERS[k].depth[0] <= g.depth && MONSTERS[k].depth[1] >= g.depth);
+  const depth = Math.min(g.depth, LAST_DEPTH);
+  const list = Object.keys(MONSTERS).filter((k) => MONSTERS[k].depth[0] <= depth && MONSTERS[k].depth[1] >= depth);
   return weighted(g, list, (k) => MONSTERS[k].w);
 }
 
@@ -116,7 +119,7 @@ function rollGear(g, bonus = 0) {
   const level = g.depth + bonus;
   const list = Object.keys(ITEMS).filter((k) => ITEMS[k].slot && ITEMS[k].tier > 0 && ITEMS[k].tier <= level);
   const k = weighted(g, list, (key) => 1 / (1 + Math.max(0, level - ITEMS[key].tier - 1)));
-  return { k, plus: ITEMS[k].slot === 'charm' ? 0 : int(g, 0, Math.min(3, Math.floor(level / 3))) };
+  return { k, plus: ITEMS[k].slot === 'charm' ? 0 : int(g, 0, g.depth > LAST_DEPTH ? Math.floor(level / 3) : Math.min(3, Math.floor(level / 3))) };
 }
 
 function rollItem(g) {
@@ -126,9 +129,26 @@ function rollItem(g) {
 }
 
 function spawn(g, k, x, y) {
-  const m = { id: g.nextId++, k, x, y, hp: MONSTERS[k].hp, maxhp: MONSTERS[k].hp, energy: 0, awake: false, stun: 0, lost: 0 };
+  const hp = Math.round(MONSTERS[k].hp * deepScale(g.depth));
+  const m = { id: g.nextId++, k, x, y, hp, maxhp: hp, pow: deepScale(g.depth), energy: 0, awake: false, stun: 0, lost: 0 };
   g.monsters.push(m);
   return m;
+}
+
+export function promote(g, m, kind = pick(g, Object.keys(ELITES))) {
+  m.elite = kind;
+  m.hp = m.maxhp = Math.round(m.maxhp * ELITES[kind].hp);
+}
+
+/** Angka tempur satu siluman, sudah termasuk kedalaman dan julukannya. */
+export function foe(m) {
+  const d = MONSTERS[m.k], e = ELITES[m.elite], pow = m.pow || 1;
+  return {
+    name: e ? `${d.name} ${e.name}` : d.name,
+    atk: Math.round(d.atk * pow * (e?.atk || 1)),
+    def: d.def + (e?.def || 0) + Math.floor((pow - 1) * 4),
+    speed: d.speed * (e?.speed || 1),
+  };
 }
 
 function drop(g, item, s) {
@@ -146,7 +166,7 @@ export const itemName = (i) => (i.k === 'kepeng' ? `${i.n} kepeng` : i.k === 'mu
 export const solidAt = (g, x, y) => { const p = propAt(g, x, y); return p && p.k !== 'peti' ? p : null; };
 export const allyAt = (g, x, y) => (g.ally && g.ally.x === x && g.ally.y === y ? g.ally : null);
 /** Tangga tertutup selama penjaganya masih hidup. */
-export const stairsLocked = (g) => g.monsters.some((m) => m.k === 'blorong');
+export const stairsLocked = (g) => g.depth !== LAST_DEPTH && g.monsters.some((m) => MONSTERS[m.k].boss);
 
 export function passable(g, x, y) {
   return inside(x, y) && g.tiles[at(x, y)] !== T.WALL && !solidAt(g, x, y);
@@ -182,7 +202,18 @@ export function visible(g) {
 export const seenMonsters = (g) => { const v = visible(g); return g.monsters.filter((m) => v.has(at(m.x, m.y))); };
 
 export function score(g) {
-  return g.p.gold + g.kills * 10 + (g.depth - 1) * 100 + g.p.level * 25 + (g.over?.win ? 1000 : 0);
+  return g.p.gold + g.kills * 10 + (g.depth - 1) * 100 + g.p.level * 25 + (g.over?.win || g.endless ? 1000 : 0);
+}
+
+/** Setelah menang, lanjut turun ke Goa Tanpa Dasar dengan jagoan yang sama. */
+export function delve(g) {
+  if (!g.over?.win) return false;
+  g.over = null;
+  g.endless = true;
+  g.events = [];
+  enterFloor(g);
+  say(g, 'Mustika menyala menuntunmu lebih dalam. Tidak ada dasarnya.', 'penting');
+  return true;
 }
 
 function look(g) {
@@ -230,7 +261,7 @@ const ACTIONS = {
 
   descend(g) {
     if (g.tiles[at(g.p.x, g.p.y)] !== T.STAIRS) return false;
-    if (stairsLocked(g)) { say(g, 'Lilitan sisik Nyi Blorong menutup tangga. Kalahkan dia dulu.', 'penting'); return false; }
+    if (stairsLocked(g)) { say(g, `${MONSTERS[g.monsters.find((m) => MONSTERS[m.k].boss).k].name} menutup tangga. Kalahkan dia dulu.`, 'penting'); return false; }
     enterFloor(g);
     return true;
   },
@@ -300,7 +331,7 @@ const ACTIONS = {
       const near = g.monsters.filter((m) => cheb(m, p) === 1);
       if (!near.length) { say(g, 'Tidak ada musuh di sekelilingmu.'); return false; }
       g.events.push({ t: 'spin', x: p.x, y: p.y });
-      for (const m of near) hurt(g, m, Math.max(2, Math.round((s.atk * 1.3 + int(g, 0, 2)) * s.power) - MONSTERS[m.k].def));
+      for (const m of near) hurt(g, m, Math.max(2, Math.round((s.atk * 1.3 + int(g, 0, 2)) * s.power) - foe(m).def));
     } else if (def.kind === 'pet') {
       const s2 = petStats(p.level, s.power), spot = beside(g);
       const near = g.ally && cheb(g.ally, p) <= 1;
@@ -321,7 +352,7 @@ const ACTIONS = {
         hurt(g, m, dmg);
       } else {
         const crit = chance(g, s.crit);
-        hurt(g, m, Math.max(1, Math.round((s.atk + 1 + int(g, 0, 2)) * s.power * (crit ? 2 : 1)) - MONSTERS[m.k].def), crit);
+        hurt(g, m, Math.max(1, Math.round((s.atk + 1 + int(g, 0, 2)) * s.power * (crit ? 2 : 1)) - foe(m).def), crit);
       }
     }
     p.cd = s.cdMax + 1;
@@ -447,44 +478,52 @@ export function offerable(g, k) {
 }
 
 function strike(g, m) {
-  const s = stats(g), d = MONSTERS[m.k];
+  const s = stats(g), d = foe(m), trait = ITEMS[g.p.weapon.k].trait;
   const sneak = !m.awake || g.p.hidden > 0;
   const crit = sneak || chance(g, s.crit);
   const dmg = Math.max(1, (s.atk + int(g, -1, 1)) * (crit ? 2 : 1) - d.def);
   g.events.push({ t: 'lunge', id: 0, to: [m.x, m.y] });
   if (sneak) say(g, `${d.name} tidak menyadari seranganmu!`, 'baik');
   g.p.hidden = 0;
+  const behind = trait === 'tembus' && monsterAt(g, 2 * m.x - g.p.x, 2 * m.y - g.p.y);
   hurt(g, m, dmg, crit);
+  if (behind) hurt(g, behind, Math.max(1, Math.round(s.atk * 0.7) - foe(behind).def));
+  if (m.hp > 0) {
+    if (trait === 'ganda' && chance(g, 0.25)) hurt(g, m, Math.max(1, s.atk - d.def));
+    if (trait === 'bisa') m.venom = 3;
+    if (trait === 'pening' && !MONSTERS[m.k].boss && chance(g, 0.25)) { m.stun = 2; say(g, `${d.name} pingsan terhantam gada.`, 'baik'); }
+  }
   if (s.leech) heal(g, Math.max(1, Math.round(dmg * s.leech)));
 }
 
 function hurt(g, m, dmg, crit = false) {
   if (m.hp <= 0) return;
-  const d = MONSTERS[m.k];
+  const d = MONSTERS[m.k], { name } = foe(m);
   m.hp -= dmg;
   m.awake = true;
   g.events.push({ t: 'hit', x: m.x, y: m.y, n: dmg, crit });
-  if (m.hp > 0) { say(g, `${d.name} kena ${dmg}${crit ? ', kritis!' : '.'}`); return; }
+  if (m.hp > 0) { say(g, `${name} kena ${dmg}${crit ? ', kritis!' : '.'}`); return; }
   g.monsters.splice(g.monsters.indexOf(m), 1);
   g.kills++;
+  if (m.elite) g.elites = (g.elites || 0) + 1;
   g.slain = { ...g.slain, [m.k]: (g.slain?.[m.k] || 0) + 1 };
   g.events.push({ t: 'die', x: m.x, y: m.y, k: m.k });
-  say(g, `${d.name} tumbang.`, 'baik');
+  say(g, `${name} tumbang.`, 'baik');
   if (m.loot) drop(g, { k: 'kepeng', n: m.loot }, landing(g, m));
-  if (m.k === 'blorong') {
+  if (d.boss && g.depth !== LAST_DEPTH) {
     g.danger = [];
     drop(g, { ...rollGear(g, 2) }, landing(g, m));
     drop(g, { k: 'sakti', n: 1 }, landing(g, m));
     drop(g, { k: 'kepeng', n: 45 }, landing(g, m));
-    say(g, 'Nyi Blorong lenyap jadi asap. Tangga terbuka!', 'penting');
+    say(g, `${d.name} lenyap jadi asap. Tangga terbuka!`, 'penting');
   } else if (d.boss) {
     g.danger = [];
     for (const o of g.monsters) g.events.push({ t: 'die', x: o.x, y: o.y, k: o.k });
     g.monsters = [];
     drop(g, { k: 'mustika' }, landing(g, m));
     say(g, 'Buto Ijo roboh. Mustika tergeletak di lantai!', 'penting');
-  } else if (chance(g, 0.13)) drop(g, rollItem(g), landing(g, m));
-  gainXp(g, d.xp);
+  } else if (m.elite || chance(g, 0.13)) drop(g, rollItem(g), landing(g, m));
+  gainXp(g, d.xp * (m.elite ? 2 : 1));
 }
 
 // Kuntilanak bisa mati di dalam dinding, jadi jatuhannya digeser ke lantai terdekat.
@@ -561,18 +600,21 @@ function endTurn(g) {
   const walk = distances(p.x, p.y, (x, y) => passable(g, x, y));
   for (const m of [...g.monsters]) {
     if (g.over) return;
+    if (m.hp <= 0) continue;
+    if (m.venom > 0) { m.venom--; hurt(g, m, 2 + Math.floor(g.depth / 4)); if (m.hp <= 0) continue; }
     if (m.stun > 0) { m.stun--; continue; }
     const near = see.has(at(m.x, m.y));
     if (!m.awake) {
       if (near && !p.hidden && chance(g, cheb(m, p) <= 3 ? 0.55 : 0.22)) {
         m.awake = true;
         g.events.push({ t: 'alert', x: m.x, y: m.y });
+        if (m.elite) say(g, `${foe(m).name} melihatmu!`, 'penting');
       }
       continue;
     }
     m.lost = near && !p.hidden ? 0 : m.lost + 1;
     if (m.lost > 14 && !MONSTERS[m.k].boss) { m.awake = false; m.lost = 0; continue; }
-    m.energy += MONSTERS[m.k].speed;
+    m.energy += foe(m).speed;
     while (m.energy >= 100 && !g.over) { m.energy -= 100; think(g, m, walk, see); }
   }
   if (g.over) return;
@@ -582,7 +624,7 @@ function endTurn(g) {
   if (p.poison > 0) { p.poison--; wound(g, 1, 'racun'); }
   // Istirahat hanya memulihkan sampai batas tertentu, jadi jamu tetap berharga.
   else if (g.turn % (12 - p.regen * 2) === 0 && p.hp < restCap(g)) p.hp++;
-  if (g.turn % 90 === 0 && g.depth < LAST_DEPTH) wander(g, see);
+  if (g.turn % 90 === 0 && g.depth !== LAST_DEPTH) wander(g, see);
 }
 
 export const restCap = (g) => Math.ceil(g.p.maxhp * (0.5 + g.p.regen * 0.15));
@@ -638,7 +680,7 @@ function allyTurn(g) {
   if (prey && cheb(prey, a) === 1) {
     g.events.push({ t: 'lunge', id: a.id, to: [prey.x, prey.y] });
     const { atk } = petStats(p.level, stats(g).power);
-    return hurt(g, prey, Math.max(1, atk + int(g, -1, 1) - MONSTERS[prey.k].def));
+    return hurt(g, prey, Math.max(1, atk + int(g, -1, 1) - foe(prey).def));
   }
   const goal = prey || p;
   if (!prey && cheb(a, p) <= 1) return;
@@ -660,7 +702,7 @@ function woundAlly(g, dmg) {
 
 function maul(g, m) {
   g.events.push({ t: 'lunge', id: m.id, to: [g.ally.x, g.ally.y] });
-  woundAlly(g, Math.max(1, MONSTERS[m.k].atk + int(g, -1, 1)));
+  woundAlly(g, Math.max(1, foe(m).atk + int(g, -1, 1)));
 }
 
 function runUp(g, m, dx, dy, n) {
@@ -694,7 +736,7 @@ function roam(g, m) {
 }
 
 function bite(g, m, scale = 1) {
-  const { p } = g, d = MONSTERS[m.k], s = stats(g);
+  const { p } = g, d = { ...MONSTERS[m.k], ...foe(m) }, s = stats(g);
   if (scale !== 0.75) g.events.push({ t: 'lunge', id: m.id, to: [p.x, p.y] });
   if (chance(g, s.dodge)) {
     say(g, `Kamu menghindari ${d.name}.`);
@@ -729,7 +771,7 @@ function blorongTurn(g, m, walk) {
     g.events.push({ t: 'slam', cells: g.danger, k: 'bisa' });
     crushAlly(g, 10);
     if (g.danger.some(([x, y]) => x === p.x && y === p.y)) {
-      const dmg = Math.max(3, 13 + int(g, -1, 1) - stats(g).def);
+      const dmg = Math.max(3, Math.round(13 * (m.pow || 1)) + int(g, -1, 1) - stats(g).def);
       say(g, `Semburan bisa melepuhkanmu, ${dmg}!`, 'buruk');
       p.poison = Math.max(p.poison, 4);
       wound(g, dmg, 'Nyi Blorong');
@@ -768,7 +810,7 @@ function bossTurn(g, m, walk) {
     g.events.push({ t: 'slam', cells: g.danger });
     crushAlly(g, kind === 'slam' ? 24 : 17);
     if (g.danger.some(([x, y]) => x === p.x && y === p.y)) {
-      const dmg = Math.max(4, (kind === 'slam' ? 40 : 29) + int(g, -2, 2) - stats(g).def);
+      const dmg = Math.max(4, Math.round((kind === 'slam' ? 40 : 29) * (m.pow || 1)) + int(g, -2, 2) - stats(g).def);
       say(g, kind === 'slam' ? `Hantaman Buto Ijo meremukkanmu, ${dmg}!` : `Batu besar menimpamu, ${dmg}!`, 'buruk');
       wound(g, dmg, 'Buto Ijo');
     }

@@ -1,5 +1,5 @@
 // Bot sederhana untuk menguji aturan dan menakar tingkat kesulitan.
-import { act, exploreTarget, offerable, solidAt, stairsLocked, newGame, restCap, seenMonsters, stairs, stats, stepTo, visible } from '../src/game.js';
+import { act, delve, exploreTarget, offerable, solidAt, stairsLocked, newGame, restCap, seenMonsters, stairs, stats, stepTo, visible } from '../src/game.js';
 import { ITEMS, MONSTERS } from '../src/data.js';
 import { DIRS, T, at } from '../src/map.js';
 import { passable, monsterAt } from '../src/game.js';
@@ -65,13 +65,14 @@ export function decide(g) {
   return s ? { type: 'move', dx: s[0], dy: s[1] } : { type: 'wait' };
 }
 
-export function play(opts, { maxSteps = 12000, check } = {}) {
+export function play(opts, { maxSteps = 12000, check, endless = false } = {}) {
   const g = newGame(opts);
   let steps = 0, shopFull = 0;
   while (!g.over && steps++ < maxSteps) {
     let a = decide(g);
     if (a.type === 'buy') { const n = g.shop.length; act(g, a); if (g.shop.length === n && ++shopFull > 3) g.shop = []; } else act(g, a);
     check?.(g, a);
+    if (endless && g.over?.win) delve(g);
   }
   return { g, steps, stats: stats(g), foes: g.monsters.map((m) => MONSTERS[m.k].name) };
 }
