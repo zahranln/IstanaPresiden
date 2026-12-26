@@ -1,0 +1,148 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { act, newGame, restCap, restore, stats, stepTo } from '../src/game.js';
+import { BAG_SIZE, xpFor } from '../src/data.js';
+import { DIRS, H, T, W, at } from '../src/map.js';
+import { decide } from '../tools/bot.mjs';
+
+/** Ruang kosong dengan pemain di tengah, supaya tiap aturan diuji sendirian. */
+function room(cls = 'pendekar') {
+  const g = newGame({ cls, seed: 'uji' });
+  g.tiles = g.tiles.map((_, i) => { const x = i % W, y = (i / W) | 0; return x > 9 && x < 31 && y > 4 && y < 26 ? T.FLOOR : T.WALL; });
+  Object.assign(g, { monsters: [], items: [], props: [], depth: 2 });
+  Object.assign(g.p, { x: 20, y: 15, dodge: 0, crit: 0 });
+  return g;
+}
+const foe = (g, k, x, y, more = {}) => { const m = { id: g.nextId++, k, x, y, hp: 20, maxhp: 20, energy: 0, awake: true, stun: 0, lost: 0, ...more }; g.monsters.push(m); return m; };
+
+test('menabrak musuh berarti menyerang, bukan berpindah', () => {
+  const g = room(), m = foe(g, 'tikus', 21, 15);
+  assert.equal(act(g, { type: 'move', dx: 1, dy: 0 }), true);
+  assert.ok(m.hp < 20);
+  assert.equal(g.p.x, 20);
+});
+
+test('musuh tidur selalu kena serangan kritis', () => {
+  const awake = room(), asleep = room();
+  foe(awake, 'tikus', 21, 15); foe(asleep, 'tikus', 21, 15, { awake: false });
+  act(awake, { type: 'move', dx: 1, dy: 0 }); act(asleep, { type: 'move', dx: 1, dy: 0 });
+  const hit = (g) => g.events.find((e) => e.t === 'hit');
+  assert.equal(hit(awake).crit, false);
+  assert.equal(hit(asleep).crit, true);
+  assert.ok(hit(asleep).n > hit(awake).n);
+});
+
+test('menabrak dinding tidak memakan giliran', () => {
+  const g = room(); g.p.x = 10;
+  assert.equal(act(g, { type: 'move', dx: -1, dy: 0 }), false);
+  assert.equal(g.turn, 0);
+});
+
+test('tuyul mencuri kepeng dan menjatuhkannya saat mati', () => {
+  const g = room(); g.p.gold = 50;
+  const m = foe(g, 'tuyul', 21, 15, { hp: 1 });
+  act(g, { type: 'wait' });
+  assert.ok(m.loot > 0);
+  assert.equal(g.p.gold + m.loot, 50);
+  m.x = 21; m.y = 15;
+  act(g, { type: 'move', dx: 1, dy: 0 });
+  assert.equal(g.items.find((i) => i.k === 'kepeng').n, m.loot);
+});
+
+test('kuntilanak menembus dinding', () => {
+  const g = room();
+  for (let y = 5; y < 26; y++) g.tiles[at(22, y)] = T.WALL;
+  const m = foe(g, 'kunti', 25, 15);
+  for (let i = 0; i < 8; i++) act(g, { type: 'wait' });
+  assert.ok(m.x <= 21 || g.p.hp < g.p.maxhp);
+});
+
+test('kuntilanak memutari Mbok yang menghalangi', () => {
+  const g = room(), m = foe(g, 'kunti', 25, 15);
+  g.props.push({ k: 'mbok', x: 23, y: 15 });
+  for (let i = 0; i < 12; i++) act(g, { type: 'wait' });
+  assert.ok(Math.abs(m.x - 20) <= 1 && Math.abs(m.y - 15) <= 1);
+});
+
+test('jurus punya jeda dan mengenai semua musuh di sekeliling', () => {
+  const g = room(), foes = DIRS.map(([dx, dy]) => foe(g, 'tikus', 20 + dx, 15 + dy, { stun: 9 }));
+  assert.equal(act(g, { type: 'ability' }), true);
+  assert.ok(foes.every((m) => m.hp < 20));
+  assert.equal(g.p.cd, stats(g).cdMax);
+  assert.equal(act(g, { type: 'ability' }), false);
+});
+
+test('hantaman Buto Ijo bisa dihindari dengan keluar dari petak merah', () => {
+  const setup = () => { const g = room(); g.depth = 8; foe(g, 'buto', 21, 15, { hp: 260, maxhp: 260, windup: 'slam' }); g.danger = [[20, 15]]; return g; };
+  const stay = setup(), run = setup();
+  act(stay, { type: 'wait' }); act(run, { type: 'move', dx: -1, dy: 0 });
+  assert.ok(stay.p.hp < stay.p.maxhp - 20);
+  assert.equal(run.p.hp, run.p.maxhp);
+});
+
+test('membunuh Buto Ijo lalu mengambil mustika memenangkan game', () => {
+  const g = room(); g.depth = 8;
+  foe(g, 'buto', 21, 15, { hp: 1 });
+  act(g, { type: 'move', dx: 1, dy: 0 });
+  while (g.perks) act(g, { type: 'perk', k: g.perks[0] });
+  act(g, { type: 'move', dx: 1, dy: 0 });
+  assert.equal(g.over?.win, true);
+});
+
+test('naik level menahan permainan sampai ilmu dipilih', () => {
+  const g = room(); g.p.xp = xpFor(1) - 1;
+  foe(g, 'tikus', 21, 15, { hp: 1 });
+  act(g, { type: 'move', dx: 1, dy: 0 });
+  assert.equal(g.perks.length, 3);
+  assert.equal(act(g, { type: 'wait' }), false);
+  act(g, { type: 'perk', k: g.perks[0] });
+  assert.equal(act(g, { type: 'wait' }), true);
+});
+
+test('jalan otomatis menghindari ranjau, tapi bisa keluar dari ranjau', () => {
+  const g = room(); g.explored.fill(1);
+  g.tiles[at(21, 15)] = T.TRAP;
+  assert.notDeepEqual(stepTo(g, 23, 15), [1, 0]);
+  g.p.x = 21;
+  assert.ok(stepTo(g, 23, 15));
+});
+
+test('istirahat berhenti di batasnya', () => {
+  const g = room(); g.p.hp = 5; g.depth = 8;
+  for (let i = 0; i < 600; i++) act(g, { type: 'wait' });
+  assert.equal(g.p.hp, restCap(g));
+});
+
+test('tas penuh tidak menghilangkan barang', () => {
+  const g = room();
+  g.p.bag = Array.from({ length: BAG_SIZE }, () => ({ k: 'golok', plus: 0 }));
+  g.items.push({ k: 'keris', plus: 1, x: 21, y: 15 });
+  act(g, { type: 'move', dx: 1, dy: 0 });
+  assert.equal(g.p.bag.length, BAG_SIZE);
+  assert.equal(g.items.length, 1);
+});
+
+test('warung menolak kalau kepeng kurang atau pembeli terlalu jauh', () => {
+  const g = room();
+  g.props.push({ k: 'mbok', x: 21, y: 15 }); g.shop = [{ k: 'jamu', n: 1, price: 25 }];
+  act(g, { type: 'buy', i: 0 }); assert.equal(g.shop.length, 1);
+  g.p.gold = 30; g.p.x = 12;
+  act(g, { type: 'buy', i: 0 }); assert.equal(g.shop.length, 1);
+  g.p.x = 20;
+  act(g, { type: 'buy', i: 0 });
+  assert.equal(g.shop.length, 0); assert.equal(g.p.gold, 5);
+});
+
+test('save game melanjutkan permainan yang persis sama', () => {
+  const a = newGame({ cls: 'dukun', seed: 'simpan' });
+  for (let i = 0; i < 150 && !a.over; i++) act(a, decide(a));
+  const b = restore(JSON.stringify(a));
+  a.events = [];
+  assert.deepEqual(b, a);
+  for (let i = 0; i < 150 && !a.over; i++) { act(a, decide(a)); act(b, decide(b)); }
+  assert.deepEqual(b, a);
+});
+
+test('save game rusak atau dari versi lain ditolak', () => {
+  for (const bad of [null, '', '{', '{}', 'null', JSON.stringify({ ...newGame({ seed: 'x' }), v: 0 })]) assert.equal(restore(bad), null);
+});

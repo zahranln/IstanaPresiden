@@ -1,0 +1,13 @@
+{
+  "name": "goa-siluman",
+  "version": "1.0.0",
+  "description": "Roguelike browser bertema mitos Nusantara, tanpa dependensi.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node --test test/*.test.mjs",
+    "sim": "node tools/sim.mjs"
+  },
+  "engines": { "node": ">=20" }
+}
