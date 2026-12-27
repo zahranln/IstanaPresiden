@@ -111,7 +111,7 @@ test('tuan rumah pergi: yang berikutnya jadi tuan rumah; semua pergi: ruang tutu
   assert.equal(room.players.length, 0);
 });
 
-test('tanda cepat sampai ke semua, tanpa memakan giliran, dan tidak bisa membanjiri', async () => {
+test('chat sampai ke semua, tanpa memakan giliran, dan tidak bisa membanjiri', async () => {
   const { room, players: [a, b] } = crew(2);
   const say = (k) => room.handle(b.token, { type: 'say', k });
   assert.ok(say('siap').error, 'belum bermain');
@@ -119,12 +119,14 @@ test('tanda cepat sampai ke semua, tanpa memakan giliran, dan tidak bisa membanj
   const { turn } = room.g;
   room.g.heroes[1].down = true;
   assert.ok(say('constructor').error);
+  for (const text of ['', ' \n\u200b ', null, undefined]) assert.ok(room.handle(b.token, { type: 'say', text }).error);
   assert.equal(say('tolong').ok, true, 'yang pingsan boleh');
-  assert.deepEqual(a.last.game.events, [{ t: 'say', id: -1, k: 'tolong' }]);
+  assert.deepEqual(a.last.game.events, [{ t: 'say', id: -1, text: 'Tolong!' }]);
   assert.equal(a.last.game.log.at(-1).text, 'P1: Tolong!');
-  assert.equal(say('sini').ok, false, 'terlalu cepat');
+  assert.ok(say('sini').error, 'terlalu cepat');
   await sleep(50);
-  assert.equal(say('sini').ok, true);
+  assert.equal(room.handle(b.token, { type: 'say', text: ` <b>hai</b>\n${'😎'.repeat(99)}` }).ok, true);
+  assert.equal(a.last.game.events[0].text, `<b>hai</b> ${'😎'.repeat(49)}`);
   assert.deepEqual([room.g.turn, room.acted.size], [turn, 0]);
   room.close();
 });

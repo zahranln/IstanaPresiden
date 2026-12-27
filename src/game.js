@@ -1,7 +1,7 @@
 // Aturan game. Tidak menyentuh DOM, dan seluruh state berupa JSON polos
 // sehingga save game cukup JSON.stringify(g).
 import { chance, hashSeed, int, pick, rand, shuffle, weighted } from './rng.js';
-import { BAG_SIZE, CLASSES, ELITES, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, SIGNALS, deepScale, floorInfo, offerPrice, petStats, xpFor } from './data.js';
+import { BAG_SIZE, CLASSES, ELITES, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, deepScale, floorInfo, offerPrice, petStats, xpFor } from './data.js';
 import { DIRS, H, T, W, at, distances, fov, generate, inside } from './map.js';
 
 export const VERSION = 1;
@@ -336,11 +336,11 @@ export function knockOut(g, id, by) {
   faint(g, by);
 }
 
-/** Tanda cepat ke seluruh regu. Tidak memakan giliran, dan yang pingsan pun boleh. */
-export function signal(g, id, k) {
+/** Pesan ke seluruh regu. Tidak memakan giliran, dan yang pingsan pun boleh. */
+export function chat(g, id, text) {
   const { name } = g.heroes.find((h) => h.id === id);
-  g.events = [{ t: 'say', id, k }];
-  tell(g, `${name}: ${SIGNALS[k]}`, 'penting');
+  g.events = [{ t: 'say', id, text }];
+  tell(g, `${name}: ${text}`, 'penting');
 }
 
 const ACTIONS = {
