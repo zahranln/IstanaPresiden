@@ -135,4 +135,7 @@ export const OFFERS = {
 };
 export const offerPrice = (depth) => 60 + depth * 20;
 
+/** Tanda cepat antarteman di main bareng. */
+export const SIGNALS = { tolong: 'Tolong!', sini: 'Ke sini!', mundur: 'Mundur!', serang: 'Serang!', tunggu: 'Tunggu!', siap: 'Siap!' };
+
 export const xpFor = (level) => Math.round(12 * level ** 1.45);

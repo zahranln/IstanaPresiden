@@ -1,4 +1,4 @@
-import { CLASSES, ELITES, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, TRAITS, floorInfo, offerPrice, xpFor } from './data.js';
+import { CLASSES, ELITES, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, SIGNALS, TRAITS, floorInfo, offerPrice, xpFor } from './data.js';
 import { T, at } from './map.js';
 import { nextTip } from './tips.js';
 import { KI_MAX, act, delve, exploreTarget, isStack, itemName, monsterAt, newGame, offerable, restore, score, seenMonsters, skips, stairs, stats, stepTo } from './game.js';
@@ -365,7 +365,7 @@ function scorePanel() {
 }
 
 function helpPanel() {
-  const keys = [['Ketuk peta', 'Jalan ke sana, atau serang musuh di sebelahmu'], ['Ketuk musuh jauh', 'Panah atau bola api, kalau jurusnya siap'], ['Panah, WASD', 'Jalan dan menyerang'], ['Q E Z C, numpad', 'Jalan diagonal'], ['F', 'Pakai jurus'], ['R', 'Jurus pamungkas, kalau sudah penuh'], ['X', 'Jelajah otomatis'], ['Spasi', 'Tunggu satu giliran'], ['Enter', 'Pergi ke tangga, lalu turun'], ['I', 'Buka tas'], ['1 sampai 9', 'Gunakan isi tas']];
+  const keys = [['Ketuk peta', 'Jalan ke sana, atau serang musuh di sebelahmu'], ['Ketuk musuh jauh', 'Panah atau bola api, kalau jurusnya siap'], ['Panah, WASD', 'Jalan dan menyerang'], ['Q E Z C, numpad', 'Jalan diagonal'], ['F', 'Pakai jurus'], ['R', 'Jurus pamungkas, kalau sudah penuh'], ['X', 'Jelajah otomatis'], ['Spasi', 'Tunggu satu giliran'], ['Enter', 'Pergi ke tangga, lalu turun'], ['I', 'Buka tas'], ['1 sampai 9', 'Gunakan isi tas'], ['T', 'Beri tanda ke teman, saat main bareng']];
   open('Cara main',
     el('p', {}, 'Musuh hanya bergerak kalau kamu bergerak, jadi pikirkan tiap langkah.'),
     el('div', { class: 'keys' }, ...keys.flatMap(([k, v]) => [el('b', {}, k), el('span', {}, v)])),
@@ -448,7 +448,7 @@ function onState(s) {
 
 const crewColor = (id) => `--c: ${CREW[-id]}`;
 function partyRows() {
-  $('party').hidden = !net;
+  $('party').hidden = $('btn-signal').hidden = !net;
   if (!net) { $('turn').hidden = true; return; }
   const online = (h) => net.state.players.find((p) => p.id === h.id)?.online;
   $('party').replaceChildren(...g.heroes.filter((h) => h !== g.p).map((h) => el('div', { style: crewColor(h.id), class: h.down ? 'down' : online(h) ? '' : 'off' },
@@ -471,6 +471,11 @@ function turnLine(now, force) {
   box.hidden = !text;
   box.className = kind;
   if (box.textContent !== text) box.textContent = text;
+}
+
+function signalPanel() {
+  if (!net || !g || g.over) return;
+  open('Beri tanda', el('div', { class: 'signals' }, ...Object.entries(SIGNALS).map(([k, text]) => el('button', { onclick() { close(); net.send('say', { k }); } }, text))), closeRow());
 }
 
 async function coopPanel() {
@@ -555,12 +560,13 @@ $('act-wait').onclick = () => { auto = null; run({ type: 'wait' }); };
 $('act-stairs').onclick = useStairs;
 $('act-bag').onclick = bagPanel;
 $('btn-menu').onclick = menuPanel;
+$('btn-signal').onclick = signalPanel;
 
 const MOVES = {
   ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0],
   KeyQ: [-1, -1], KeyE: [1, -1], KeyZ: [-1, 1], KeyC: [1, 1], Numpad8: [0, -1], Numpad2: [0, 1], Numpad4: [-1, 0], Numpad6: [1, 0], Numpad7: [-1, -1], Numpad9: [1, -1], Numpad1: [-1, 1], Numpad3: [1, 1],
 };
-const KEYS = { KeyF: () => run({ type: 'ability' }), KeyR: () => run({ type: 'ultimate' }), KeyX: explore, Space: () => run({ type: 'wait' }), Numpad5: () => run({ type: 'wait' }), Enter: useStairs, KeyI: bagPanel, Escape: menuPanel };
+const KEYS = { KeyF: () => run({ type: 'ability' }), KeyR: () => run({ type: 'ultimate' }), KeyX: explore, Space: () => run({ type: 'wait' }), Numpad5: () => run({ type: 'wait' }), Enter: useStairs, KeyI: bagPanel, KeyT: signalPanel, Escape: menuPanel };
 let lastKey = 0;
 addEventListener('keydown', (e) => {
   if (panel.open || $('game').hidden || !g || g.over || e.ctrlKey || e.metaKey || e.altKey) return;

@@ -35,6 +35,7 @@ Aturannya:
 - Siluman bergerak setelah semua jagoan yang sedang bertarung beraksi, paling lama sepuluh detik. Yang sedang tidak melihat musuh tidak menahan siapa pun.
 - Jagoan yang nyawanya habis pingsan, dan bangun kalau temannya berjalan ke arahnya. Permainan baru kalah kalau semua pingsan.
 - Pengalaman didapat semua orang, kepeng dibagi rata, dan barang milik yang memungut.
+- Tombol **Tanda** mengirim pesan singkat seperti "Tolong!" atau "Ke sini!" tanpa memakan giliran. Yang pingsan pun bisa memakainya.
 - Turun tangga harus bareng. Makin banyak jagoan, makin tebal nyawa musuhnya.
 - Kalau sambungan putus, jagoannya menunggu satu menit sebelum pingsan. Buka lagi alamatnya untuk meneruskan.
 
@@ -73,6 +74,7 @@ Main bareng tidak mencatat rekor dan prasasti, dan hilang kalau servernya dimati
 | Enter | Pergi ke tangga, lalu turun |
 | I | Tas |
 | 1 sampai 9 | Gunakan isi tas |
+| T | Beri tanda ke teman, saat main bareng |
 
 ## Struktur kode
 

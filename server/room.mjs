@@ -1,8 +1,8 @@
 // Satu ruang main bareng: daftar pemain, ronde, dan siapa yang sedang ditunggu.
 // Tidak tahu apa-apa soal HTTP, jadi bisa dites langsung (test/room.test.mjs).
 import { randomUUID } from 'node:crypto';
-import { CLASSES } from '../src/data.js';
-import { delve, heroAct, knockOut, living, newGame, seenMonsters, worldTurn } from '../src/game.js';
+import { CLASSES, SIGNALS } from '../src/data.js';
+import { delve, heroAct, knockOut, living, newGame, seenMonsters, signal, worldTurn } from '../src/game.js';
 
 export const MAX_PLAYERS = 4;
 export const PACE = {
@@ -10,6 +10,7 @@ export const PACE = {
   fight: 10_000, // batas menunggu jagoan yang sedang berhadapan dengan musuh
   perk: 25_000, // sedang memilih ilmu
   idle: 1_500, // sudah dua kali kehabisan waktu
+  say: 1_000, // jeda antartanda dari satu orang
   away: 60_000, // terputus selama ini berarti pingsan
   empty: 600_000, // ruang tanpa siapa pun ditutup
 };
@@ -159,6 +160,13 @@ export class Room {
       delve(this.g);
       this.newRound();
       this.broadcast([{ t: 'floor' }]);
+      return { ok: true };
+    }
+    if (msg.type === 'say' && this.g && !this.g.over && Object.hasOwn(SIGNALS, msg.k)) {
+      if (Date.now() - (p.saidAt || 0) < this.pace.say) return { ok: false };
+      p.saidAt = Date.now();
+      signal(this.g, p.id, msg.k);
+      this.broadcast(this.g.events);
       return { ok: true };
     }
     if (msg.type === 'act' && this.g && msg.action && typeof msg.action === 'object') return this.act(p, msg.action);

@@ -4,7 +4,7 @@ import { Room } from '../server/room.mjs';
 import { createGameServer } from '../server/index.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const FAST = { calm: 15, fight: 80, perk: 120, idle: 20, away: 60, empty: 60_000 };
+const FAST = { calm: 15, fight: 80, perk: 120, idle: 20, say: 40, away: 60, empty: 60_000 };
 
 function crew(n, pace = FAST) {
   const room = new Room({ pace, seed: () => 'ruang' });
@@ -109,6 +109,24 @@ test('tuan rumah pergi: yang berikutnya jadi tuan rumah; semua pergi: ruang tutu
   room.handle(b.token, { type: 'leave' });
   assert.equal(room.g, null);
   assert.equal(room.players.length, 0);
+});
+
+test('tanda cepat sampai ke semua, tanpa memakan giliran, dan tidak bisa membanjiri', async () => {
+  const { room, players: [a, b] } = crew(2);
+  const say = (k) => room.handle(b.token, { type: 'say', k });
+  assert.ok(say('siap').error, 'belum bermain');
+  room.handle(a.token, { type: 'start' });
+  const { turn } = room.g;
+  room.g.heroes[1].down = true;
+  assert.ok(say('constructor').error);
+  assert.equal(say('tolong').ok, true, 'yang pingsan boleh');
+  assert.deepEqual(a.last.game.events, [{ t: 'say', id: -1, k: 'tolong' }]);
+  assert.equal(a.last.game.log.at(-1).text, 'P1: Tolong!');
+  assert.equal(say('sini').ok, false, 'terlalu cepat');
+  await sleep(50);
+  assert.equal(say('sini').ok, true);
+  assert.deepEqual([room.g.turn, room.acted.size], [turn, 0]);
+  room.close();
 });
 
 test('aksi ngawur ditolak tanpa mengubah permainan', () => {

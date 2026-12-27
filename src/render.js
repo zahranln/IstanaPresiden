@@ -1,4 +1,4 @@
-import { ELITES, MONSTERS, floorInfo } from './data.js';
+import { ELITES, MONSTERS, SIGNALS, floorInfo } from './data.js';
 import { H, T, W, at } from './map.js';
 import { living, team, visible } from './game.js';
 import { sprite } from './sprites.js';
@@ -68,6 +68,7 @@ export class Renderer {
       if (text) this.fx.push({ k: 'text', x: e.x, y: e.y, text, at: now, dur: 750, big: e.crit, color: { hit: e.crit ? '#ffd45e' : '#fff4dc', ouch: '#ff6a52', bitten: '#ffab5e', heal: '#9be36b', miss: '#b5e8e0', alert: '#ffd45e' }[e.t] });
       if (e.t === 'hit' || e.t === 'ouch' || e.t === 'die' || e.t === 'bitten') this.burst(e.x, e.y, e.t === 'die' ? 16 : 6, e.t === 'ouch' ? '#de4a32' : '#f4ead2', now);
       if (e.t === 'die') this.fx.push({ k: 'ghost', x: e.x, y: e.y, name: e.k, at: now, dur: 380 });
+      if (e.t === 'say') this.fx.push({ k: 'say', id: e.id, text: SIGNALS[e.k], at: now, dur: 2500 });
       if (e.t === 'lunge') this.fx.push({ k: 'lunge', id: e.id, to: e.to, at: now, dur: 150 });
       if (e.t === 'shot') this.fx.push({ k: 'shot', kind: e.k, from: e.from, to: e.to, at: now, dur: 170 });
       if (e.t === 'summon') this.burst(e.x, e.y, 18, '#f2bd42', now);
@@ -243,6 +244,8 @@ export class Renderer {
   /** Nama dan sisa nyawa teman seregu, supaya tidak tertukar kalau jagoannya sama. */
   badge(h, mine, x, y, u, s, now) {
     const { ctx } = this, top = y + u - sprite(h.cls).height * s - 3 * s;
+    const said = this.fx.findLast((f) => f.k === 'say' && f.id === h.id);
+    if (said) return this.label(said.text, x + u / 2, top - 5 * s, 8 * s, crewColor(h));
     if (h.down) return this.label('Tolong!', x + u / 2, y - 2 * s + Math.sin(now / 200) * s, 7 * s, '#ff9a86');
     if (mine) return;
     ctx.fillStyle = '#150d12'; ctx.fillRect(x + s, top, u - 2 * s, 2 * s);
