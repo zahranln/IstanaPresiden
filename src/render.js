@@ -2,6 +2,7 @@ import { ELITES, MONSTERS, floorInfo } from './data.js';
 import { H, T, W, at } from './map.js';
 import { living, team, visible } from './game.js';
 import { sprite } from './sprites.js';
+import { STEP_MS } from './stride.js';
 
 const A = 12; // piksel seni per petak
 const THEMES = {
@@ -13,9 +14,6 @@ const THEMES = {
 };
 const noise = (x, y, s = 0) => { let n = Math.imul(x * 374761 + y * 668265 + s * 9187, 1274126177); n ^= n >>> 13; return ((Math.imul(n, 1103515245) >>> 8) & 1023) / 1023; };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-
-/** Lama satu langkah, dalam milidetik. Jalan otomatis di main.js mengikuti angka ini. */
-export const STEP_MS = 180;
 
 /** Warna tiap anggota regu, urut nomor jagoan. */
 export const CREW = ['#f4ead2', '#7fd1e0', '#f2bd42', '#e79ac4'];
@@ -41,6 +39,7 @@ export class Renderer {
     this.fx = [];
     this.pos = new Map(); // id → posisi yang sedang dianimasikan
     this.cam = null;
+    this.me = null; // posisi halus jagoan sendiri, diisi main.js lewat stride()
     this.shake = 0;
     this.floor = document.createElement('canvas');
     this.floor.width = W * A; this.floor.height = H * A;
@@ -57,7 +56,7 @@ export class Renderer {
     this.s = Math.max(2, Math.round(Math.min(w / (this.canvas.clientWidth < 600 ? 11 : 19), h / 12) / A));
   }
 
-  reset() { this.pos.clear(); this.cam = null; this.fx = []; }
+  reset() { this.me = null; this.pos.clear(); this.cam = null; this.fx = []; }
 
   /** Ubah koordinat layar (px CSS) jadi petak. */
   pick(px, py) {
@@ -149,7 +148,7 @@ export class Renderer {
     const stride = calm.matches ? Infinity : Math.min(100, now - (this.drawnAt ?? now)) / STEP_MS;
     this.drawnAt = now;
     // Yang pingsan menonton temannya.
-    const eye = g.p.down ? living(g)[0] || g.p : g.p;
+    const mate = g.p.down && living(g)[0], eye = mate || this.me || g.p;
     this.cam ??= { x: eye.x, y: eye.y };
     this.cam.x += (eye.x - this.cam.x) * ease * 0.6;
     this.cam.y += (eye.y - this.cam.y) * ease * 0.6;
@@ -207,12 +206,14 @@ export class Renderer {
 
     this.fx = this.fx.filter((f) => now - f.at < f.dur);
     const actor = (id, x, y) => {
-      const p = this.pos.get(id) || { x, y };
-      if (Math.hypot(p.x - x, p.y - y) > 5) { p.x = x; p.y = y; }
+      const mine = this.me && id === (g.p.id || 0), p = mine ? this.me : this.pos.get(id) || { x, y };
+      if (!mine && Math.hypot(p.x - x, p.y - y) > 5) { p.x = x; p.y = y; }
       // Kecepatan rata satu petak per langkah; yang tertinggal lebih jauh mengejar.
       const far = Math.max(Math.abs(x - p.x), Math.abs(y - p.y)), part = far ? Math.min(1, (stride * Math.max(1, far)) / far) : 1;
-      p.moving = part < 1;
-      p.x += (x - p.x) * part; p.y += (y - p.y) * part;
+      if (!mine) {
+        p.moving = part < 1;
+        p.x += (x - p.x) * part; p.y += (y - p.y) * part;
+      }
       this.pos.set(id, p);
       const l = this.fx.find((f) => f.k === 'lunge' && f.id === id);
       if (!l) return [p.x, p.y];
@@ -237,7 +238,7 @@ export class Renderer {
       }
       const fury = m ? m.k === 'macan' && m.fury > 0 : h.fury > 0;
       if (fury) for (const [i, j] of [[-1, 0], [1, 0], [0, -1]]) put(m ? m.k : h.cls, ax + i / A, ay, { dy: bob - 0.5 + j, flash: '#ffd45e', alpha: 0.6 + Math.sin(now / 90) * 0.3 });
-      put(m ? m.k : h.cls, ax, ay, { dy: bob + float - 0.5, flash: hitNow ? '#fff4dc' : '', alpha: h?.hidden ? 0.45 : h && g.over && !g.over.win ? 0.3 : 1, lying: h?.down, leg: h && this.pos.get(h.id || 0).moving ? 1 + (Math.floor(now / 120) % 2) : 0 });
+      put(m ? m.k : h.cls, ax, ay, { dy: bob + float - 0.5, flash: hitNow ? '#fff4dc' : '', alpha: h?.hidden ? 0.45 : h && g.over && !g.over.win ? 0.3 : 1, lying: h?.down, leg: h && !calm.matches && this.pos.get(h.id || 0).moving ? 1 + (Math.floor(now / 120) % 2) : 0 });
       if (h && g.heroes) this.badge(h, h === g.p, px(ax), py(ay), u, s, now);
       if (!m) continue;
       const top = py(ay) + u - sprite(m.k).height * s - 3 * s + float * s;
@@ -252,7 +253,7 @@ export class Renderer {
     ctx.strokeStyle = '#ff5a3c'; ctx.lineWidth = s;
     for (const [x, y] of g.danger) ctx.strokeRect(px(x) + s * 1.5, py(y) + s * 1.5, u - 3 * s, u - 3 * s);
 
-    const lamp = this.pos.get(eye.id || 0);
+    const lamp = this.pos.get((mate || g.p).id || 0);
     this.light(px(lamp.x) + u / 2, py(lamp.y) + u / 2, u, now, cw, ch);
     if (this.hover && g.explored[at(...this.hover)]) {
       ctx.strokeStyle = '#f4ead288'; ctx.lineWidth = s;

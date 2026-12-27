@@ -65,7 +65,7 @@ Main bareng tidak mencatat rekor dan prasasti, dan hilang kalau servernya dimati
 | Tombol | Aksi |
 |---|---|
 | Ketuk atau klik peta | Jalan ke sana, serang musuh di sebelah, atau tembak musuh jauh |
-| Panah, WASD, numpad | Jalan dan menyerang |
+| Panah, WASD, numpad | Tahan untuk jalan bebas, arahkan ke musuh untuk menyerang |
 | Q E Z C | Jalan diagonal |
 | F | Jurus |
 | R | Jurus pamungkas |
@@ -88,6 +88,7 @@ Main bareng tidak mencatat rekor dan prasasti, dan hilang kalau servernya dimati
 | `src/tips.js` | Petunjuk pemula |
 | `src/achievements.js` | Prasasti dan catatan seumur hidup |
 | `src/main.js` | Antarmuka dan masukan |
+| `src/stride.js` | Gerak bebas jagoan di antara petak |
 | `src/net.js` | Sambungan browser ke server main bareng |
 | `server/room.mjs` | Ruang, ronde, dan pemain yang terputus |
 | `server/index.mjs` | Server HTTP: berkas game dan siaran keadaan |

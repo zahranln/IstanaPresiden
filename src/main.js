@@ -1,8 +1,9 @@
 import { CHAT_MAX, CLASSES, ELITES, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, SIGNALS, TRAITS, floorInfo, offerPrice, xpFor } from './data.js';
 import { T, at } from './map.js';
 import { nextTip } from './tips.js';
-import { KI_MAX, act, delve, exploreTarget, isStack, itemName, monsterAt, newGame, offerable, restore, score, seenMonsters, skips, stairs, stats, stepTo } from './game.js';
-import { CREW, Renderer, STEP_MS, drawTitle } from './render.js';
+import { KI_MAX, act, delve, exploreTarget, isStack, itemName, monsterAt, newGame, passable, solidAt, offerable, restore, score, seenMonsters, skips, stairs, stats, stepTo } from './game.js';
+import { STEP_MS, stride } from './stride.js';
+import { CREW, Renderer, drawTitle } from './render.js';
 import { Net, join, probe, savedTicket } from './net.js';
 import { sprite } from './sprites.js';
 import { ACHIEVEMENTS, newlyEarned, readTotals } from './achievements.js';
@@ -246,6 +247,7 @@ function open(title, ...kids) {
   auto = null;
   locked = false;
   live = null;
+  held.clear();
   $('panel-title').textContent = title;
   $('panel-body').replaceChildren(...kids.filter((k) => k != null));
   if (!panel.open) panel.showModal();
@@ -365,7 +367,7 @@ function scorePanel() {
 }
 
 function helpPanel() {
-  const keys = [['Ketuk peta', 'Jalan ke sana, atau serang musuh di sebelahmu'], ['Ketuk musuh jauh', 'Panah atau bola api, kalau jurusnya siap'], ['Panah, WASD', 'Jalan dan menyerang'], ['Q E Z C, numpad', 'Jalan diagonal'], ['F', 'Pakai jurus'], ['R', 'Jurus pamungkas, kalau sudah penuh'], ['X', 'Jelajah otomatis'], ['Spasi', 'Tunggu satu giliran'], ['Enter', 'Pergi ke tangga, lalu turun'], ['I', 'Buka tas'], ['1 sampai 9', 'Gunakan isi tas'], ['T', 'Chat, saat main bareng'], ['V', 'Beri tanda cepat, saat main bareng']];
+  const keys = [['Ketuk peta', 'Jalan ke sana, atau serang musuh di sebelahmu'], ['Ketuk musuh jauh', 'Panah atau bola api, kalau jurusnya siap'], ['Panah, WASD', 'Tahan untuk jalan, arahkan ke musuh untuk menyerang'], ['Q E Z C, numpad', 'Jalan diagonal'], ['F', 'Pakai jurus'], ['R', 'Jurus pamungkas, kalau sudah penuh'], ['X', 'Jelajah otomatis'], ['Spasi', 'Tunggu satu giliran'], ['Enter', 'Pergi ke tangga, lalu turun'], ['I', 'Buka tas'], ['1 sampai 9', 'Gunakan isi tas'], ['T', 'Chat, saat main bareng'], ['V', 'Beri tanda cepat, saat main bareng']];
   open('Cara main',
     el('p', {}, 'Musuh hanya bergerak kalau kamu bergerak, jadi pikirkan tiap langkah.'),
     el('div', { class: 'keys' }, ...keys.flatMap(([k, v]) => [el('b', {}, k), el('span', {}, v)])),
@@ -597,7 +599,37 @@ const MOVES = {
   KeyQ: [-1, -1], KeyE: [1, -1], KeyZ: [-1, 1], KeyC: [1, 1], Numpad8: [0, -1], Numpad2: [0, 1], Numpad4: [-1, 0], Numpad6: [1, 0], Numpad7: [-1, -1], Numpad9: [1, -1], Numpad1: [-1, 1], Numpad3: [1, 1],
 };
 const KEYS = { KeyF: () => run({ type: 'ability' }), KeyR: () => run({ type: 'ultimate' }), KeyX: explore, Space: () => run({ type: 'wait' }), Numpad5: () => run({ type: 'wait' }), Enter: useStairs, KeyI: bagPanel, KeyT: chatPanel, KeyV: signalPanel, Escape: menuPanel };
-let lastKey = 0;
+const held = new Set();
+let fresh = null, bumpAt = 0, lastFrame = 0;
+addEventListener('keyup', (e) => held.delete(e.code));
+addEventListener('blur', () => held.clear());
+
+/** Jalan bebas selama tombol arah ditahan. Menabrak musuh berarti menyerangnya. */
+function freeWalk(now, dt) {
+  const me = view.me ??= { x: g.p.x, y: g.p.y }, { p } = g;
+  const dir = [0, 0];
+  if (!panel.open && !g.over && !p.down && !p.perks) {
+    // Ketukan yang lebih singkat dari satu bingkai tetap terhitung lewat `fresh`.
+    for (const k of held.size ? held : fresh ? [fresh] : []) { dir[0] += MOVES[k][0]; dir[1] += MOVES[k][1]; }
+  }
+  const dx = Math.sign(dir[0]), dy = Math.sign(dir[1]), ready = !net || net.ready;
+  if (fresh) bumpAt = 0;
+  if ((dx || dy) && ready && now >= bumpAt) {
+    const foe = monsterAt(g, p.x + dx, p.y + dy);
+    const close = fresh || ((me.x - p.x) * dx >= 0 && (me.y - p.y) * dy >= 0);
+    if (close && (foe || solidAt(g, p.x + dx, p.y + dy))) {
+      bumpAt = foe ? now + STEP_MS * 2 : Infinity; // warung dan altar cukup sekali per tekan
+      fresh = null;
+      run({ type: 'move', dx, dy });
+      return;
+    }
+  }
+  fresh = null;
+  const blocked = (x, y) => !passable(g, x, y) || !!monsterAt(g, x, y) || !!solidAt(g, x, y);
+  const move = stride(me, p, [dx, dy], dt, blocked);
+  if (move && ready) run({ type: 'move', dx: move[0], dy: move[1] });
+}
+
 addEventListener('keydown', (e) => {
   if (panel.open || $('game').hidden || !g || g.over || e.ctrlKey || e.metaKey || e.altKey) return;
   // Tombol yang sedang difokus dengan Tab tetap bisa ditekan lewat Enter dan Spasi.
@@ -605,10 +637,9 @@ addEventListener('keydown', (e) => {
   const move = MOVES[e.code], digit = /^Digit([1-9])$/.exec(e.code);
   if (!move && !digit && !KEYS[e.code]) return;
   e.preventDefault();
-  if (e.repeat && (!move || performance.now() - lastKey < STEP_MS)) return;
-  lastKey = performance.now();
+  if (e.repeat) return;
   if (e.code !== 'KeyX') auto = null;
-  if (move) run({ type: 'move', dx: move[0], dy: move[1] });
+  if (move) { if (g.p.down) ask(); held.add(e.code); fresh = e.code; }
   else if (digit) run({ type: 'use', i: digit[1] - 1 });
   else KEYS[e.code]();
 });
@@ -635,6 +666,8 @@ function frame(now) {
   if (!g) return;
   if (net) turnLine(now);
   if (auto && !panel.open && now - lastStep > STEP_MS && (!net || (net.ready && !mateAhead(now)))) { lastStep = now; autoStep(); }
+  freeWalk(now, Math.min(100, now - lastFrame));
+  lastFrame = now;
   view.draw(g, now);
 }
 
