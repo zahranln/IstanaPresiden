@@ -1,8 +1,9 @@
 import { CLASSES, ELITES, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, TRAITS, floorInfo, offerPrice, xpFor } from './data.js';
 import { T, at } from './map.js';
 import { nextTip } from './tips.js';
-import { KI_MAX, act, delve, exploreTarget, isStack, itemName, monsterAt, newGame, offerable, restore, score, seenMonsters, stairs, stats, stepTo } from './game.js';
-import { Renderer, drawTitle } from './render.js';
+import { KI_MAX, act, delve, exploreTarget, isStack, itemName, monsterAt, newGame, offerable, restore, score, seenMonsters, skips, stairs, stats, stepTo } from './game.js';
+import { CREW, Renderer, drawTitle } from './render.js';
+import { Net, join, probe, savedTicket } from './net.js';
 import { sprite } from './sprites.js';
 import { ACHIEVEMENTS, newlyEarned, readTotals } from './achievements.js';
 import { playEvents, setMusic, sound } from './audio.js';
@@ -14,7 +15,7 @@ const store = {
   del(k) { try { localStorage.removeItem(`goa-siluman:${k}`); } catch { /* sama */ } },
 };
 
-let g = null, cls = store.get('cls') || 'pendekar', auto = null, lastStep = 0;
+let g = null, cls = store.get('cls') || 'pendekar', auto = null, lastStep = 0, net = null;
 let totals = readTotals(store.get('totals'));
 if (!CLASSES[cls]) cls = 'pendekar';
 sound.on = store.get('mute') !== '1';
@@ -65,8 +66,9 @@ function begin(game) {
   refresh();
   tune();
   tip();
-  if (g.perks) perkPanel();
+  if (g.p.perks) perkPanel();
 }
+
 const tune = () => setMusic(g.over ? null : boss() ? 'tahta' : floorInfo(g.depth).theme);
 const start = (daily) => begin(newGame({ cls, daily, seed: daily ? `harian-${today()}` : `${Date.now()}-${Math.random()}` }));
 
@@ -82,27 +84,39 @@ $('btn-continue').onclick = () => { const saved = restore(store.get('save')); if
 $('btn-scores').onclick = scorePanel;
 $('btn-prizes').onclick = prizePanel;
 $('btn-help').onclick = helpPanel;
+$('btn-coop').onclick = coopPanel;
 
 // ---------------------------------------------------------------- satu aksi
 
 function run(action) {
   if (!g || g.over) return false;
-  const known = new Set(seenMonsters(g).map((m) => m.id)), hp = g.p.hp, depth = g.depth;
+  if (net) return ask(action);
+  const before = snapshot();
   const spent = act(g, action);
+  after(before);
+  return spent;
+}
+
+const snapshot = () => ({ known: new Set(seenMonsters(g).map((m) => m.id)), hp: g.p.hp, depth: g.depth });
+/** Kejadian milik jagoan ini. Di co-op, warung yang dibuka teman tidak ikut terbuka di sini. */
+const mine = (t) => g.events.some((e) => e.t === t && (!net || e.who === g.p.id));
+
+/** Tampilkan akibat dari keadaan terbaru. */
+function after({ known, hp, depth }) {
   view.push(g.events, performance.now());
   playEvents(g.events);
-  if (g.events.some((e) => e.t === 'shop')) { auto = null; shopPanel(); }
-  if (g.events.some((e) => e.t === 'spot')) auto = null;
-  if (g.events.some((e) => e.t === 'altar')) { auto = null; altarPanel(); }
-  award();
+  if (mine('shop')) { auto = null; shopPanel(); }
+  if (mine('spot')) auto = null;
+  if (mine('altar')) { auto = null; altarPanel(); }
+  if (!net) award();
   tune();
   tip();
   // Jalan otomatis berhenti begitu ada yang perlu diperhatikan.
-  if (g.p.hp < hp || g.depth !== depth || g.perks || g.over || seenMonsters(g).some((m) => !known.has(m.id))) auto = null;
-  if (g.over) finish(); else store.set('save', JSON.stringify(g));
-  if (g.perks) setTimeout(perkPanel, 350);
+  if (g.p.hp < hp || g.depth !== depth || g.p.perks || g.over || seenMonsters(g).some((m) => !known.has(m.id))) auto = null;
+  if (net) { if (g.over && !ended) { ended = true; setTimeout(crewEndPanel, 1200); } }
+  else if (g.over) finish(); else store.set('save', JSON.stringify(g));
+  if (g.p.perks) setTimeout(perkPanel, 350);
   refresh();
-  return spent;
 }
 
 function award() {
@@ -121,7 +135,7 @@ const tipsSeen = new Set((store.get('tips') || '').split(','));
 let tipUntil = 0;
 function tip() {
   const box = $('tip');
-  if (g.over) { box.hidden = true; return; }
+  if (g.over || g.p.down) { box.hidden = true; return; }
   if (!box.hidden && g.turn < tipUntil) return;
   const next = nextTip(g, tipsSeen);
   box.hidden = !next;
@@ -164,7 +178,7 @@ function autoStep() {
 // Tujuan jelajah tetap dipakai selama masih berguna, supaya langkahnya tidak bolak-balik.
 function isGoal([x, y]) {
   if (g.p.x === x && g.p.y === y) return false;
-  if (g.items.some((i) => i.x === x && i.y === y && !i.left) || g.props.some((p) => p.x === x && p.y === y)) return true;
+  if (g.items.some((i) => i.x === x && i.y === y && !skips(g, i)) || g.props.some((p) => p.x === x && p.y === y)) return true;
   for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (!g.explored[at(x + i, y + j)]) return true;
   return false;
 }
@@ -199,7 +213,7 @@ function refresh() {
   bar('hp', p.hp / p.maxhp, `${p.hp} / ${p.maxhp}`);
   bar('xp', p.xp / need, `Level ${p.level}`);
   $('facts').replaceChildren(`Lantai ${g.depth}, ${floorInfo(g.depth).name} `, el('br'), el('em', {}, `${p.gold} kepeng`));
-  $('status').replaceChildren(...[p.fury && el('span', {}, `Amuk ${p.fury}`), p.poison && el('span', { class: 'bad' }, `Racun ${p.poison}`), p.hidden && el('span', {}, `Tak terlihat ${p.hidden}`), g.ally && el('span', {}, `Macan ${g.ally.hp}/${g.ally.maxhp}`)].filter(Boolean));
+  $('status').replaceChildren(...[p.fury && el('span', {}, `Amuk ${p.fury}`), p.poison && el('span', { class: 'bad' }, `Racun ${p.poison}`), p.hidden && el('span', {}, `Tak terlihat ${p.hidden}`), g.p.ally && el('span', {}, `Macan ${g.p.ally.hp}/${g.p.ally.maxhp}`)].filter(Boolean));
   const a = $('act-ability');
   a.querySelector('b').textContent = CLASSES[p.cls].ability.name + (p.cd ? ` (${p.cd})` : '');
   a.style.setProperty('--cd', `${Math.min(100, (p.cd / s.cdMax) * 100)}%`);
@@ -213,6 +227,7 @@ function refresh() {
   $('act-stairs').className = onStairs ? 'main' : '';
   $('act-stairs').disabled = !stairs(g);
   $('log').replaceChildren(...g.log.slice(-3).map((l) => el('p', { class: `${l.kind}${l.turn >= g.turn - 1 ? ' new' : ''}` }, l.text)));
+  partyRows();
   const b = boss();
   $('boss').hidden = !b;
   if (b) {
@@ -226,9 +241,11 @@ function refresh() {
 
 const panel = $('panel');
 let locked = false;
+let live = null; // panel terbuka yang perlu digambar ulang saat keadaan berubah
 function open(title, ...kids) {
   auto = null;
   locked = false;
+  live = null;
   $('panel-title').textContent = title;
   $('panel-body').replaceChildren(...kids.filter((k) => k != null));
   if (!panel.open) panel.showModal();
@@ -266,10 +283,12 @@ function bagPanel() {
 }
 
 function shopPanel() {
+  if (!g.shop) return close();
   open('Warung Mbok', el('p', {}, g.shop.length ? 'Mbok tidak pernah menjelaskan kenapa ia berjualan di sini.' : 'Dagangan Mbok sudah habis.'),
     el('p', {}, `Kamu punya ${g.p.gold} kepeng.`),
-    ...g.shop.map((i, n) => itemRow(i, el('button', { disabled: g.p.gold < i.price, onclick() { run({ type: 'buy', i: n }); shopPanel(); } }, `${i.price} kepeng`))),
+    ...g.shop.map((i, n) => itemRow(i, el('button', { disabled: g.p.gold < i.price, onclick() { run({ type: 'buy', i: n }); if (!net) shopPanel(); } }, `${i.price} kepeng`))),
     closeRow('Pamit'));
+  live = shopPanel;
 }
 
 function altarPanel() {
@@ -288,9 +307,14 @@ function prizePanel() {
     el('p', {}, `Siluman tumbang sepanjang masa: ${totals.kills}.`), closeRow());
 }
 
+let perkShown = '';
 function perkPanel() {
-  if (!g?.perks) return;
-  open('Pilih satu ilmu', ...g.perks.map((k) => el('button', { class: 'pick', onclick() { close(); run({ type: 'perk', k }); } }, el('b', {}, PERKS[k].name), el('span', {}, PERKS[k].desc))));
+  if (!g?.p.perks) return;
+  // Di co-op keadaan baru terus berdatangan; panel yang sama jangan dibuka dua kali.
+  const key = `${g.p.level}:${g.p.perks}`;
+  if (net && key === perkShown && panel.open) return;
+  perkShown = key;
+  open('Pilih satu ilmu', ...g.p.perks.map((k) => el('button', { class: 'pick', onclick() { close(); run({ type: 'perk', k }); } }, el('b', {}, PERKS[k].name), el('span', {}, PERKS[k].desc))));
   locked = true;
 }
 
@@ -349,17 +373,177 @@ function helpPanel() {
     el('p', {}, 'Menunggu hanya memulihkan setengah nyawa. Sisanya dari jamu dan naik level.'),
     el('p', {}, 'Musuh yang tidur kena serangan kritis. Lorong sempit mencegahmu dikepung.'),
     el('p', {}, `Siluman berpendar adalah siluman pilihan dan selalu menjatuhkan barang. ${Object.values(ELITES).map((e) => `${e.name}: ${e.desc}`).join('. ')}.`),
+    el('h3', {}, 'Main bareng'),
+    el('p', {}, 'Siluman bergerak setelah semua jagoan yang sedang bertarung selesai beraksi, paling lama sepuluh detik. Teman yang pingsan bisa dibangunkan dengan berjalan ke arahnya. Turun tangga harus bareng.'),
     el('h3', {}, 'Penghuni goa'), ...Object.entries(MONSTERS).map(([k, m]) => el('div', { class: 'item' }, icon(k), el('div', {}, el('b', {}, m.name), el('span', {}, m.desc)))),
     closeRow());
 }
 
 function menuPanel() {
+  const leave = net ? ['Keluar dari regu', quitCrew] : ['Simpan dan keluar', () => { close(); showTitle(); }];
   open('Menu', ...[
     ['Lanjut main', close], ['Cara main', helpPanel], ['Prasasti', prizePanel],
     [`Suara: ${sound.on ? 'nyala' : 'mati'}`, () => { sound.on = !sound.on; store.set('mute', sound.on ? '0' : '1'); tune(); menuPanel(); }],
     [`Musik: ${sound.music ? 'nyala' : 'mati'}`, () => { sound.music = !sound.music; store.set('music', sound.music ? '1' : '0'); tune(); menuPanel(); }],
-    ['Simpan dan keluar', () => { close(); showTitle(); }],
+    leave,
   ].map(([t, onclick]) => el('button', { class: 'pick', onclick }, t)));
+}
+
+// ---------------------------------------------------------------- main bareng
+
+let ended = false, waitUntil = 0;
+
+function ask(action) {
+  if (g.p.down) { hint('Kamu pingsan. Tunggu temanmu membangunkanmu.'); return false; }
+  net.act(action, () => { auto = null; });
+  return true;
+}
+
+/** Jalan otomatis memberi teman di depan kesempatan lewat dulu, supaya tidak saling bertukar tempat terus. */
+let blockedAt = 0;
+function mateAhead(now) {
+  const goal = auto.kind === 'walk' ? [auto.x, auto.y] : auto.goal;
+  const s = goal && stepTo(g, ...goal);
+  if (!s || !g.heroes.some((h) => h !== g.p && !h.down && h.x === g.p.x + s[0] && h.y === g.p.y + s[1])) { blockedAt = 0; return false; }
+  blockedAt ||= now;
+  if (now - blockedAt < 350 - g.p.id * 250) return true;
+  blockedAt = 0;
+  return false;
+}
+
+function connect(token) {
+  g = null;
+  net = new Net(token, {
+    onState,
+    onStatus() { if (g) turnLine(performance.now(), true); },
+    onGone() { net = null; g = null; close(); showTitle(); open('Main bareng', el('p', {}, 'Ruang ini sudah ditutup atau tempatmu sudah diambil orang lain.'), closeRow()); },
+  });
+}
+
+function onState(s) {
+  if (s.phase === 'lobby') {
+    if (g || $('title').hidden) { g = null; showTitle(); }
+    ended = false;
+    return lobbyPanel();
+  }
+  const before = g && g.seed === s.game.seed ? snapshot() : null;
+  const next = s.game;
+  next.p = next.heroes.find((h) => h.id === s.me);
+  next.log = next.log.filter((l) => l.who == null || l.who === s.me);
+  waitUntil = s.wait ? performance.now() + s.wait.ms : 0;
+  if (!before) {
+    ended = !!next.over;
+    perkShown = '';
+    if (panel.open) close();
+    begin(next);
+    if (next.over) crewEndPanel();
+    return;
+  }
+  // Setelah kalah lalu turun lagi, layar akhir harus hilang.
+  if (g.over && !next.over) { ended = false; close(); }
+  g = next;
+  after(before);
+  if (panel.open && live) live();
+}
+
+const crewColor = (id) => `--c: ${CREW[-id]}`;
+function partyRows() {
+  $('party').hidden = !net;
+  if (!net) { $('turn').hidden = true; return; }
+  const online = (h) => net.state.players.find((p) => p.id === h.id)?.online;
+  $('party').replaceChildren(...g.heroes.filter((h) => h !== g.p).map((h) => el('div', { style: crewColor(h.id), class: h.down ? 'down' : online(h) ? '' : 'off' },
+    h.down ? `${h.name} pingsan` : online(h) ? h.name : `${h.name} terputus`, el('i', { style: `width: ${(h.hp / h.maxhp) * 100}%` }))));
+}
+
+/** Satu baris yang menjawab: siapa yang sedang ditunggu? */
+let lineAt = 0;
+function turnLine(now, force) {
+  if (!g || (!force && now - lineAt < 200)) return;
+  lineAt = now;
+  const box = $('turn'), { wait, me, acted } = net.state;
+  const left = Math.max(0, Math.ceil((waitUntil - now) / 1000));
+  const names = (wait?.ids || []).map((id) => g.heroes.find((h) => h.id === id).name).join(' dan ');
+  const [text, kind] = !net.online ? ['Terputus. Menyambung lagi...', 'lost']
+    : g.over ? ['', '']
+      : g.p.down ? ['Kamu pingsan. Tunggu ditolong teman.', 'lost']
+        : wait?.ids.includes(me) ? [`Giliranmu, ${left} detik`, 'mine']
+          : wait && acted.includes(me) ? [`Menunggu ${names}, ${left} detik`, ''] : ['', ''];
+  box.hidden = !text;
+  box.className = kind;
+  if (box.textContent !== text) box.textContent = text;
+}
+
+async function coopPanel() {
+  open('Main bareng', el('p', {}, 'Mencari server...'), closeRow());
+  const room = await probe();
+  if (!panel.open || net) return;
+  if (!room) {
+    return open('Main bareng',
+      el('p', {}, 'Main bareng sampai empat orang butuh satu komputer sebagai tuan rumah. Halaman yang kamu buka sekarang hanya bisa untuk main sendiri.'),
+      el('p', {}, 'Di komputer yang punya Node.js, unduh gamenya dari GitHub, lalu jalankan di foldernya:'),
+      el('p', {}, el('code', {}, 'npm start')),
+      el('p', {}, 'Alamat yang muncul di layar bisa dibuka semua orang di Wi-Fi yang sama, termasuk dari HP.'), closeRow());
+  }
+  const problem = el('p', { class: 'error', role: 'alert' });
+  const enter = async (extra) => {
+    const out = await join({ cls, ...extra });
+    if (out.error) problem.textContent = out.error; else connect(out.token);
+  };
+  if (room.phase === 'play') {
+    const empty = room.players.filter((p) => !p.online);
+    return open('Main bareng',
+      el('p', {}, empty.length ? 'Permainan sedang berjalan. Kamu bisa meneruskan jagoan yang ditinggal pemainnya.' : 'Permainan sedang berjalan dan semua jagoan sedang dimainkan. Tunggu sampai selesai, ya.'),
+      ...empty.map((p) => el('button', { class: 'pick', onclick: () => enter({ seat: p.id }) }, el('b', {}, p.name), el('span', {}, CLASSES[p.cls].name))),
+      problem, el('div', { class: 'row' }, el('button', { onclick: coopPanel }, 'Cek lagi'), el('button', { onclick: close }, 'Tutup')));
+  }
+  if (room.full) return open('Main bareng', el('p', {}, 'Ruang sudah penuh, empat orang.'), el('div', { class: 'row' }, el('button', { onclick: coopPanel }, 'Cek lagi'), el('button', { onclick: close }, 'Tutup')));
+  const name = el('input', { id: 'crew-name', maxlength: 12, autocomplete: 'off', value: store.get('name') || '' });
+  const go = () => { store.set('name', name.value.trim()); enter({ name: name.value }); };
+  name.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  open('Main bareng', el('label', { for: 'crew-name' }, 'Nama panggilanmu'), name, problem,
+    el('p', {}, room.players.length ? `Sudah ada di dalam: ${room.players.map((p) => p.name).join(', ')}.` : 'Belum ada orang. Kamu yang pertama, jadi kamu tuan rumahnya.'),
+    el('div', { class: 'row' }, el('button', { class: 'main', onclick: go }, 'Gabung'), el('button', { onclick: close }, 'Batal')));
+}
+
+let addresses = [];
+function lobbyPanel() {
+  const { players, me, host } = net.state, self = players.find((p) => p.id === me), here = players.filter((p) => p.online).length;
+  if (!addresses.length) probe().then((room) => { if (room?.addresses.length) { ({ addresses } = room); if (net?.state?.phase === 'lobby') lobbyPanel(); } });
+  open('Regu',
+    addresses.length ? el('p', {}, 'Teman di Wi-Fi yang sama tinggal membuka:', ...addresses.map((a) => el('span', { class: 'address' }, a))) : null,
+    ...players.map((p) => el('div', { class: 'item crew', style: crewColor(p.id) }, icon(p.cls), el('div', {}, el('b', {}, p.name + (p.id === me ? ' (kamu)' : '')),
+      el('span', {}, `${CLASSES[p.cls].name}${p.id === host ? ', tuan rumah' : ''}${p.online ? '' : ', terputus'}`)))),
+    el('div', { class: 'choose', role: 'radiogroup', 'aria-label': 'Jagoanmu' }, ...Object.entries(CLASSES).map(([k, c]) => el('button', { role: 'radio', 'aria-checked': String(k === self.cls), onclick() { cls = k; store.set('cls', k); net.send('class', { cls: k }); } }, icon(k), c.name))),
+    el('p', {}, CLASSES[self.cls].blurb),
+    el('div', { class: 'row' },
+      me === host ? el('button', { class: 'main', disabled: here < 2, onclick: () => net.send('start') }, here < 2 ? 'Menunggu teman' : `Mulai berpetualang (${here} orang)`) : el('button', { disabled: true }, 'Menunggu tuan rumah memulai'),
+      el('button', { onclick: quitCrew }, 'Keluar')));
+  locked = true;
+}
+
+function quitCrew() {
+  net.send('leave');
+  net.close();
+  net = null;
+  g = null;
+  close();
+  showTitle();
+}
+
+function crewEndPanel() {
+  if (!net || !g?.over) return;
+  const fig = (n, label) => el('div', {}, el('b', {}, n), label), { win, by } = g.over, isHost = net.state.host === g.p.id;
+  open(win ? 'Desa selamat!' : 'Kalian gugur',
+    el('p', {}, win ? 'Kalian pulang bareng membawa mustika. Buto Ijo tinggal cerita.' : `Regu tumbang di lantai ${g.depth}, ${floorInfo(g.depth).name}. Pukulan terakhir dari ${by}.`),
+    el('div', { class: 'figures' }, fig(score(g), 'Skor regu'), fig(g.kills, 'Siluman tumbang'), fig(g.saved, 'Warga bebas'), fig(g.turn, 'Giliran')),
+    ...g.heroes.map((h) => el('div', { class: 'item crew', style: crewColor(h.id) }, icon(h.cls), el('div', {}, el('b', {}, h.name), el('span', {}, `${CLASSES[h.cls].name}, level ${h.level}`)))),
+    el('div', { class: 'row' },
+      isHost && win ? el('button', { onclick: () => net.send('delve') }, 'Terus turun') : null,
+      isHost ? el('button', { class: 'main', onclick: () => net.send('lobby') }, 'Kembali ke regu') : null,
+      el('button', { onclick: quitCrew }, 'Keluar')),
+    isHost ? null : el('p', {}, 'Tuan rumah yang memutuskan main lagi.'));
+  locked = true;
+  live = crewEndPanel;
 }
 
 // ---------------------------------------------------------------- masukan
@@ -413,9 +597,11 @@ function frame(now) {
   requestAnimationFrame(frame);
   if (!$('title').hidden) return drawTitle($('scene'), now, cls);
   if (!g) return;
-  if (auto && !panel.open && now - lastStep > 65) { lastStep = now; autoStep(); }
+  if (net) turnLine(now);
+  if (auto && !panel.open && now - lastStep > 65 && (!net || (net.ready && !mateAhead(now)))) { lastStep = now; autoStep(); }
   view.draw(g, now);
 }
 
 showTitle();
+if (savedTicket()) connect(savedTicket());
 requestAnimationFrame(frame);

@@ -5,6 +5,7 @@ import { T, at } from './map.js';
 const sees = (g, k) => g.props.some((p) => p.k === k && !p.used && visible(g).has(at(p.x, p.y)));
 
 const TIPS = [
+  ['teman', (g) => g.heroes?.some((h) => h.down && h !== g.p), 'Temanmu pingsan! Berjalanlah ke arahnya untuk membangunkannya.'],
   ['jamu', (g) => g.p.hp < g.p.maxhp * 0.45 && g.p.bag.some((i) => i.k === 'jamu'), 'Nyawamu menipis. Buka Tas dan gunakan Jamu Kuat, atau mundur ke lorong.'],
   ['bahaya', (g) => g.danger.length > 0, 'Petak merah akan dihantam giliran depan. Keluar dari sana sekarang.'],
   ['musuh', (g) => seenMonsters(g).some((m) => m.awake), 'Siluman melihatmu! Berjalanlah ke arahnya untuk menyerang. Jurus di kiri bawah lebih kuat.'],

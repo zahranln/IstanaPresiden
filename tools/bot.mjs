@@ -1,5 +1,5 @@
 // Bot sederhana untuk menguji aturan dan menakar tingkat kesulitan.
-import { act, delve, exploreTarget, offerable, solidAt, stairsLocked, newGame, restCap, seenMonsters, stairs, stats, stepTo, visible } from '../src/game.js';
+import { act, delve, heroAct, worldTurn, exploreTarget, offerable, solidAt, stairsLocked, newGame, restCap, seenMonsters, stairs, stats, stepTo, visible } from '../src/game.js';
 import { ITEMS, MONSTERS } from '../src/data.js';
 import { DIRS, T, at } from '../src/map.js';
 import { passable, monsterAt } from '../src/game.js';
@@ -9,7 +9,7 @@ const worth = (i) => (ITEMS[i.k].atk || 0) + (ITEMS[i.k].def || 0) * 1.5 + (i.pl
 
 export function decide(g) {
   const { p } = g;
-  if (g.perks) return { type: 'perk', k: ['serang', 'tahan', 'nyawa', 'jurus', 'hindar', 'kritis', 'cepat', 'pulih'].find((k) => g.perks.includes(k)) };
+  if (g.p.perks) return { type: 'perk', k: ['serang', 'tahan', 'nyawa', 'jurus', 'hindar', 'kritis', 'cepat', 'pulih'].find((k) => g.p.perks.includes(k)) };
   const has = (k) => p.bag.findIndex((b) => b.k === k);
   // Tuyul yang sudah kabur membawa kepeng tidak dikejar, cukup dipukul kalau dekat.
   const foes = seenMonsters(g).filter((m) => m.awake && (!m.loot || cheb(m, p) === 1));
@@ -27,11 +27,12 @@ export function decide(g) {
     const up = p.bag.findIndex((b) => ITEMS[b.k].slot && (!p[ITEMS[b.k].slot] || worth(b) > worth(p[ITEMS[b.k].slot])));
     if (up >= 0) return { type: 'use', i: up };
     const junk = p.bag.findIndex((b) => ITEMS[b.k].slot);
-    if (junk >= 0) return { type: 'drop', i: junk };
+    // Di co-op barang buangan akan dipungut temannya lalu dibuang lagi, jadi simpan saja.
+    if (junk >= 0 && !g.heroes) return { type: 'drop', i: junk };
   }
   if (!foes.length && p.hp < p.maxhp * 0.5 && has('jamu') >= 0 && p.bag[has('jamu')].n > 2) return { type: 'use', i: has('jamu') };
   if (p.ki >= 100 && foes.length && (foes.length > 1 || MONSTERS[foes[0].k].boss || p.hp < p.maxhp * 0.6) && (p.cls !== 'pendekar' || near.length)) return { type: 'ultimate' };
-  const petReady = p.cls === 'pawang' && p.cd === 0 && (!g.ally || (foes.length && g.ally.hp < g.ally.maxhp * 0.5));
+  const petReady = p.cls === 'pawang' && p.cd === 0 && (!g.p.ally || (foes.length && g.p.ally.hp < g.p.ally.maxhp * 0.5));
   if (petReady) return { type: 'ability' };
   if (foes.length) {
     if (p.cd === 0 && p.cls !== 'pawang' && (p.cls !== 'pendekar' || near.length)) return { type: 'ability' };
@@ -82,4 +83,56 @@ export function play(opts, { maxSteps = 12000, check, endless = false, setup } =
     if (endless && g.over?.win) delve(g);
   }
   return { g, steps, stats: stats(g), foes: g.monsters.map((m) => MONSTERS[m.k].name) };
+}
+
+const patience = new WeakMap();
+
+/** Aksi satu jagoan di co-op: menolong teman dulu, lalu bermain seperti biasa. */
+export function decideCoop(g, hero) {
+  const a = plan(g, hero);
+  // Beri teman di depan kesempatan jalan dulu; kalau tidak, dua bot searah bertukar tempat selamanya.
+  if (a.type !== 'move' || !g.heroes.some((h) => h !== hero && !h.down && h.x === hero.x + a.dx && h.y === hero.y + a.dy)) return a;
+  const n = patience.get(hero) || 0, limit = 2 - hero.id;
+  patience.set(hero, n >= limit ? 0 : n + 1);
+  return n < limit ? { type: 'wait' } : a;
+}
+
+function plan(g, hero) {
+  g.p = hero;
+  const near = seenMonsters(g).some((m) => m.awake && !m.loot && cheb(m, hero) <= 2);
+  const fallen = g.heroes.filter((h) => h.down).sort((a, b) => cheb(a, hero) - cheb(b, hero))[0];
+  if (fallen && !near && !hero.perks) {
+    if (cheb(fallen, hero) === 1) return { type: 'move', dx: fallen.x - hero.x, dy: fallen.y - hero.y };
+    const s = stepTo(g, fallen.x, fallen.y);
+    if (s) return { type: 'move', dx: s[0], dy: s[1] };
+  }
+  const a = decide(g);
+  // Selama pemimpin menjelajah, yang lain mengikutinya. Begitu ia menunggu di tangga, mereka bebas belanja sendiri.
+  const lead = g.heroes.find((h) => !h.down);
+  if (lead !== hero && a.type === 'move' && g.tiles[at(lead.x, lead.y)] !== T.STAIRS && !seenMonsters(g).some((m) => m.awake && !m.loot)) {
+    const s = cheb(lead, hero) > 2 && stepTo(g, lead.x, lead.y);
+    if (!s || g.heroes.some((h) => h.x === hero.x + s[0] && h.y === hero.y + s[1])) return { type: 'wait' };
+    return { type: 'move', dx: s[0], dy: s[1] };
+  }
+  // Yang sudah selesai menunggu di tangga, bukan mondar-mandir.
+  if (a.type === 'descend' && g.heroes.some((h) => !h.down && cheb(h, hero) > 3)) return { type: 'wait' };
+  return a;
+}
+
+export function playCoop(crew, seed, { maxTurns = 7000, check } = {}) {
+  const g = newGame({ seed, crew: crew.map((cls, i) => ({ cls, name: `Bot ${i + 1}` })) });
+  while (!g.over && g.turn < maxTurns) {
+    const { depth } = g;
+    for (const h of g.heroes) {
+      if (h.down || g.over || g.depth !== depth) continue;
+      for (let n = 0; h.perks && n < 9; n++) heroAct(g, h.id, decideCoop(g, h));
+      const a = decideCoop(g, h);
+      const before = g.shop?.length;
+      heroAct(g, h.id, a);
+      if (a.type === 'buy' && g.shop?.length === before) g.shop = [];
+      check?.(g, a);
+    }
+    if (!g.over && g.depth === depth) { worldTurn(g); check?.(g, null); }
+  }
+  return g;
 }

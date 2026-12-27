@@ -86,7 +86,7 @@ test('membunuh Buto Ijo lalu mengambil mustika memenangkan game', () => {
   const g = room(); g.depth = 8;
   foe(g, 'buto', 21, 15, { hp: 1 });
   act(g, { type: 'move', dx: 1, dy: 0 });
-  while (g.perks) act(g, { type: 'perk', k: g.perks[0] });
+  while (g.p.perks) act(g, { type: 'perk', k: g.p.perks[0] });
   act(g, { type: 'move', dx: 1, dy: 0 });
   assert.equal(g.over?.win, true);
 });
@@ -95,9 +95,9 @@ test('naik level menahan permainan sampai ilmu dipilih', () => {
   const g = room(); g.p.xp = xpFor(1) - 1;
   foe(g, 'tikus', 21, 15, { hp: 1 });
   act(g, { type: 'move', dx: 1, dy: 0 });
-  assert.equal(g.perks.length, 3);
+  assert.equal(g.p.perks.length, 3);
   assert.equal(act(g, { type: 'wait' }), false);
-  act(g, { type: 'perk', k: g.perks[0] });
+  act(g, { type: 'perk', k: g.p.perks[0] });
   assert.equal(act(g, { type: 'wait' }), true);
 });
 
@@ -154,10 +154,10 @@ const pet = (x, y, more = {}) => ({ id: 900, k: 'macan', x, y, hp: 20, maxhp: 20
 test('Pawang memanggil macan yang menyerang musuh dan bisa bertukar tempat', () => {
   const g = room('pawang');
   assert.equal(act(g, { type: 'ability' }), true);
-  assert.equal(g.ally.k, 'macan');
-  g.ally = pet(21, 15);
+  assert.equal(g.p.ally.k, 'macan');
+  g.p.ally = pet(21, 15);
   act(g, { type: 'move', dx: 1, dy: 0 });
-  assert.deepEqual([g.p.x, g.ally.x], [21, 20]);
+  assert.deepEqual([g.p.x, g.p.ally.x], [21, 20]);
   const m = foe(g, 'tikus', 19, 15, { stun: 5 });
   act(g, { type: 'wait' });
   assert.ok(m.hp < 20);
@@ -165,10 +165,10 @@ test('Pawang memanggil macan yang menyerang musuh dan bisa bertukar tempat', () 
 
 test('macan yang mati hilang, dan musuh yang jauh dari pemain menyerang macan', () => {
   const g = room('pawang');
-  g.ally = pet(23, 15, { hp: 1 });
+  g.p.ally = pet(23, 15, { hp: 1 });
   foe(g, 'genderuwo', 24, 15, { energy: 99 });
   act(g, { type: 'wait' });
-  assert.equal(g.ally, null);
+  assert.equal(g.p.ally, null);
   assert.equal(g.p.hp, g.p.maxhp);
 });
 
@@ -180,7 +180,7 @@ test('Nyi Blorong menutup tangga sampai ia kalah', () => {
   assert.equal(g.depth, 4);
   act(g, { type: 'move', dx: 1, dy: 0 });
   assert.ok(!g.monsters.includes(m) && g.items.some((i) => i.k === 'sakti'));
-  while (g.perks) act(g, { type: 'perk', k: g.perks[0] });
+  while (g.p.perks) act(g, { type: 'perk', k: g.p.perks[0] });
   act(g, { type: 'descend' });
   assert.equal(g.depth, 5);
 });
@@ -211,7 +211,7 @@ test('altar hanya menerima satu persembahan yang mampu dibayar', () => {
   g.p.maxhp = g.p.hp = 34;
   act(g, { type: 'offer', k: 'darah' });
   assert.equal(g.p.maxhp, 28);
-  assert.equal(g.perks.length, 3);
+  assert.equal(g.p.perks.length, 3);
   assert.equal(g.p.level, 1);
   g = setup();
   act(g, { type: 'offer', k: 'sumpah' });
@@ -220,7 +220,7 @@ test('altar hanya menerima satu persembahan yang mampu dibayar', () => {
 
 test('save dari versi pertama masih bisa dilanjutkan', () => {
   const old = newGame({ seed: 'lama' });
-  delete old.ally; delete old.slain; delete old.offered;
+  delete old.p.ally; delete old.p.perks; old.ally = null; old.perks = null; delete old.slain; delete old.offered;
   const g = restore(JSON.stringify(old));
   for (let i = 0; i < 200 && !g.over; i++) act(g, decide(g));
   assert.ok(g.turn > 0);
@@ -302,7 +302,7 @@ test('Buto Ijo di Goa Tanpa Dasar membuka tangga, bukan memenangkan game lagi', 
   assert.equal(act(g, { type: 'descend' }), false);
   act(g, { type: 'move', dx: 1, dy: 0 });
   assert.ok(!g.items.some((i) => i.k === 'mustika'));
-  while (g.perks) act(g, { type: 'perk', k: g.perks[0] });
+  while (g.p.perks) act(g, { type: 'perk', k: g.p.perks[0] });
   act(g, { type: 'descend' });
   assert.equal(g.depth, 17);
 });

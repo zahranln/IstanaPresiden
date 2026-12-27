@@ -18,7 +18,27 @@ Butuh Node 20 ke atas.
 npm start
 ```
 
-Lalu buka http://localhost:8080. Isi repo ini juga bisa langsung dipasang di GitHub Pages atau hosting statis lain.
+Lalu buka http://localhost:8080. Isi repo ini juga bisa langsung dipasang di GitHub Pages atau hosting statis lain, tapi di sana hanya untuk main sendiri.
+
+## Main bareng satu jaringan
+
+![Empat jagoan melawan rombongan siluman](docs/regu.webp)
+
+Dua sampai empat orang bisa turun ke goa yang sama, dari HP maupun laptop, tanpa internet.
+
+1. Di satu komputer, jalankan `npm start`. Alamat untuk teman tampil di terminal, misalnya `http://192.168.1.5:8080`.
+2. Semua orang di Wi-Fi yang sama membuka alamat itu dan menekan **Main bareng**.
+3. Orang pertama menjadi tuan rumah dan menekan **Mulai berpetualang**.
+
+Aturannya:
+
+- Siluman bergerak setelah semua jagoan yang sedang bertarung beraksi, paling lama sepuluh detik. Yang sedang tidak melihat musuh tidak menahan siapa pun.
+- Jagoan yang nyawanya habis pingsan, dan bangun kalau temannya berjalan ke arahnya. Permainan baru kalah kalau semua pingsan.
+- Pengalaman didapat semua orang, kepeng dibagi rata, dan barang milik yang memungut.
+- Turun tangga harus bareng. Makin banyak jagoan, makin tebal nyawa musuhnya.
+- Kalau sambungan putus, jagoannya menunggu satu menit sebelum pingsan. Buka lagi alamatnya untuk meneruskan.
+
+Main bareng tidak mencatat rekor dan prasasti, dan hilang kalau servernya dimatikan. Kalau teman tidak bisa membuka alamatnya, izinkan Node.js di firewall komputer tuan rumah. Beberapa Wi-Fi umum memang memblokir sambungan antarperangkat; hotspot HP biasanya bisa. Servernya tidak memakai kata sandi, jadi jalankan hanya di jaringan yang kamu percaya.
 
 ## Isi game
 
@@ -36,6 +56,7 @@ Lalu buka http://localhost:8080. Isi repo ini juga bisa langsung dipasang di Git
 - **Lima belas prasasti** (pencapaian) yang tersimpan antar permainan.
 - **Pilih satu dari tiga ilmu** setiap naik level.
 - **Tantangan harian:** semua orang mendapat goa yang sama pada tanggal yang sama.
+- **Main bareng** sampai empat orang di jaringan yang sama.
 - **Tersimpan otomatis** di browser, dan bisa dimainkan di HP.
 
 ## Kontrol
@@ -64,6 +85,9 @@ Lalu buka http://localhost:8080. Isi repo ini juga bisa langsung dipasang di Git
 | `src/tips.js` | Petunjuk pemula |
 | `src/achievements.js` | Prasasti dan catatan seumur hidup |
 | `src/main.js` | Antarmuka dan masukan |
+| `src/net.js` | Sambungan browser ke server main bareng |
+| `server/room.mjs` | Ruang, ronde, dan pemain yang terputus |
+| `server/index.mjs` | Server HTTP: berkas game dan siaran keadaan |
 | `tools/bot.mjs` | Bot yang memainkan game sampai selesai |
 
 ## Tes dan keseimbangan
@@ -78,6 +102,6 @@ Selain tes aturan, bot memainkan puluhan game utuh, termasuk Goa Tanpa Dasar, da
 npm run sim -- 40
 ```
 
-Tambahkan `1 dasar` di belakangnya untuk mengukur seberapa dalam bot bisa turun setelah menang.
+Untuk regu, pakai `npm run sim:coop -- 12`. Tambahkan `1 dasar` di belakang `npm run sim -- 40` untuk mengukur seberapa dalam bot bisa turun setelah menang.
 
 Font: [Jersey 15](https://fonts.google.com/specimen/Jersey+15) dan [Alegreya Sans](https://fonts.google.com/specimen/Alegreya+Sans), keduanya berlisensi SIL OFL (lihat `assets/fonts`).
