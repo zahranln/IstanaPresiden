@@ -14,6 +14,9 @@ const THEMES = {
 const noise = (x, y, s = 0) => { let n = Math.imul(x * 374761 + y * 668265 + s * 9187, 1274126177); n ^= n >>> 13; return ((Math.imul(n, 1103515245) >>> 8) & 1023) / 1023; };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
+/** Lama satu langkah, dalam milidetik. Jalan otomatis di main.js mengikuti angka ini. */
+export const STEP_MS = 180;
+
 /** Warna tiap anggota regu, urut nomor jagoan. */
 export const CREW = ['#f4ead2', '#7fd1e0', '#f2bd42', '#e79ac4'];
 const crewColor = (h) => CREW[-(h.id || 0)];
@@ -143,6 +146,8 @@ export class Renderer {
     this.paintFloor(g);
     const { ctx, s } = this, u = A * s, cw = this.canvas.width, ch = this.canvas.height;
     const ease = calm.matches ? 1 : 0.3;
+    const stride = calm.matches ? Infinity : Math.min(100, now - (this.drawnAt ?? now)) / STEP_MS;
+    this.drawnAt = now;
     // Yang pingsan menonton temannya.
     const eye = g.p.down ? living(g)[0] || g.p : g.p;
     this.cam ??= { x: eye.x, y: eye.y };
@@ -168,7 +173,7 @@ export class Renderer {
       ctx.fillStyle = `rgba(230,50,35,${0.42 + Math.sin(now / 90) * 0.14})`;
       ctx.fillRect(px(x) + s, py(y) + s, u - 2 * s, u - 2 * s);
     }
-    const put = (name, x, y, { dy = 0, flash = '', alpha = 1, lying = false } = {}) => {
+    const put = (name, x, y, { dy = 0, flash = '', alpha = 1, lying = false, leg = 0 } = {}) => {
       const c = sprite(name, flash);
       ctx.globalAlpha = alpha;
       if (lying) {
@@ -180,7 +185,15 @@ export class Renderer {
         ctx.globalAlpha = 1;
         return;
       }
-      ctx.drawImage(c, Math.round(px(x) + (u - c.width * s) / 2), Math.round(py(y) + u - c.height * s + dy * s), c.width * s, c.height * s);
+      const X = Math.round(px(x) + (u - c.width * s) / 2), Y = Math.round(py(y) + u - c.height * s + dy * s);
+      if (leg) {
+        // Dua baris terbawah adalah kaki: satu sisi diangkat sepiksel, badan menutupi pangkalnya. Kolom terakhir senjata.
+        const cut = (sx, sy, w, h, up = 0) => ctx.drawImage(c, sx, sy, w, h, X + sx * s, Y + (sy - up) * s, w * s, h * s);
+        cut(0, 10, 6, 2, leg === 1 ? 1 : 0);
+        cut(6, 10, 5, 2, leg === 2 ? 1 : 0);
+        cut(11, 10, 1, 2);
+        cut(0, 0, 12, 10);
+      } else ctx.drawImage(c, X, Y, c.width * s, c.height * s);
       ctx.globalAlpha = 1;
     };
     const shade = (x, y, w = 8) => { ctx.fillStyle = '#0006'; ctx.fillRect(Math.round(px(x) + (u - w * s) / 2), Math.round(py(y) + u - 2 * s), w * s, 2 * s); };
@@ -196,7 +209,10 @@ export class Renderer {
     const actor = (id, x, y) => {
       const p = this.pos.get(id) || { x, y };
       if (Math.hypot(p.x - x, p.y - y) > 5) { p.x = x; p.y = y; }
-      p.x += (x - p.x) * ease; p.y += (y - p.y) * ease;
+      // Kecepatan rata satu petak per langkah; yang tertinggal lebih jauh mengejar.
+      const far = Math.max(Math.abs(x - p.x), Math.abs(y - p.y)), part = far ? Math.min(1, (stride * Math.max(1, far)) / far) : 1;
+      p.moving = part < 1;
+      p.x += (x - p.x) * part; p.y += (y - p.y) * part;
       this.pos.set(id, p);
       const l = this.fx.find((f) => f.k === 'lunge' && f.id === id);
       if (!l) return [p.x, p.y];
@@ -221,7 +237,7 @@ export class Renderer {
       }
       const fury = m ? m.k === 'macan' && m.fury > 0 : h.fury > 0;
       if (fury) for (const [i, j] of [[-1, 0], [1, 0], [0, -1]]) put(m ? m.k : h.cls, ax + i / A, ay, { dy: bob - 0.5 + j, flash: '#ffd45e', alpha: 0.6 + Math.sin(now / 90) * 0.3 });
-      put(m ? m.k : h.cls, ax, ay, { dy: bob + float - 0.5, flash: hitNow ? '#fff4dc' : '', alpha: h?.hidden ? 0.45 : h && g.over && !g.over.win ? 0.3 : 1, lying: h?.down });
+      put(m ? m.k : h.cls, ax, ay, { dy: bob + float - 0.5, flash: hitNow ? '#fff4dc' : '', alpha: h?.hidden ? 0.45 : h && g.over && !g.over.win ? 0.3 : 1, lying: h?.down, leg: h && this.pos.get(h.id || 0).moving ? 1 + (Math.floor(now / 120) % 2) : 0 });
       if (h && g.heroes) this.badge(h, h === g.p, px(ax), py(ay), u, s, now);
       if (!m) continue;
       const top = py(ay) + u - sprite(m.k).height * s - 3 * s + float * s;

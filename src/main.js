@@ -2,7 +2,7 @@ import { CHAT_MAX, CLASSES, ELITES, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, 
 import { T, at } from './map.js';
 import { nextTip } from './tips.js';
 import { KI_MAX, act, delve, exploreTarget, isStack, itemName, monsterAt, newGame, offerable, restore, score, seenMonsters, skips, stairs, stats, stepTo } from './game.js';
-import { CREW, Renderer, drawTitle } from './render.js';
+import { CREW, Renderer, STEP_MS, drawTitle } from './render.js';
 import { Net, join, probe, savedTicket } from './net.js';
 import { sprite } from './sprites.js';
 import { ACHIEVEMENTS, newlyEarned, readTotals } from './achievements.js';
@@ -605,7 +605,7 @@ addEventListener('keydown', (e) => {
   const move = MOVES[e.code], digit = /^Digit([1-9])$/.exec(e.code);
   if (!move && !digit && !KEYS[e.code]) return;
   e.preventDefault();
-  if (e.repeat && (!move || performance.now() - lastKey < 90)) return;
+  if (e.repeat && (!move || performance.now() - lastKey < STEP_MS)) return;
   lastKey = performance.now();
   if (e.code !== 'KeyX') auto = null;
   if (move) run({ type: 'move', dx: move[0], dy: move[1] });
@@ -634,7 +634,7 @@ function frame(now) {
   if (!$('title').hidden) return drawTitle($('scene'), now, cls);
   if (!g) return;
   if (net) turnLine(now);
-  if (auto && !panel.open && now - lastStep > 65 && (!net || (net.ready && !mateAhead(now)))) { lastStep = now; autoStep(); }
+  if (auto && !panel.open && now - lastStep > STEP_MS && (!net || (net.ready && !mateAhead(now)))) { lastStep = now; autoStep(); }
   view.draw(g, now);
 }
 
