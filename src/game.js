@@ -340,6 +340,7 @@ export function knockOut(g, id, by) {
 export function chat(g, id, text) {
   const { name } = g.heroes.find((h) => h.id === id);
   g.events = [{ t: 'say', id, text }];
+  g.chat = [...(g.chat || []), { id, text }].slice(-20);
   tell(g, `${name}: ${text}`, 'penting');
 }
 

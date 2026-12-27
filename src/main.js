@@ -365,7 +365,7 @@ function scorePanel() {
 }
 
 function helpPanel() {
-  const keys = [['Ketuk peta', 'Jalan ke sana, atau serang musuh di sebelahmu'], ['Ketuk musuh jauh', 'Panah atau bola api, kalau jurusnya siap'], ['Panah, WASD', 'Jalan dan menyerang'], ['Q E Z C, numpad', 'Jalan diagonal'], ['F', 'Pakai jurus'], ['R', 'Jurus pamungkas, kalau sudah penuh'], ['X', 'Jelajah otomatis'], ['Spasi', 'Tunggu satu giliran'], ['Enter', 'Pergi ke tangga, lalu turun'], ['I', 'Buka tas'], ['1 sampai 9', 'Gunakan isi tas'], ['T', 'Chat, saat main bareng']];
+  const keys = [['Ketuk peta', 'Jalan ke sana, atau serang musuh di sebelahmu'], ['Ketuk musuh jauh', 'Panah atau bola api, kalau jurusnya siap'], ['Panah, WASD', 'Jalan dan menyerang'], ['Q E Z C, numpad', 'Jalan diagonal'], ['F', 'Pakai jurus'], ['R', 'Jurus pamungkas, kalau sudah penuh'], ['X', 'Jelajah otomatis'], ['Spasi', 'Tunggu satu giliran'], ['Enter', 'Pergi ke tangga, lalu turun'], ['I', 'Buka tas'], ['1 sampai 9', 'Gunakan isi tas'], ['T', 'Chat, saat main bareng'], ['V', 'Beri tanda cepat, saat main bareng']];
   open('Cara main',
     el('p', {}, 'Musuh hanya bergerak kalau kamu bergerak, jadi pikirkan tiap langkah.'),
     el('div', { class: 'keys' }, ...keys.flatMap(([k, v]) => [el('b', {}, k), el('span', {}, v)])),
@@ -448,7 +448,7 @@ function onState(s) {
 
 const crewColor = (id) => `--c: ${CREW[-id]}`;
 function partyRows() {
-  $('party').hidden = $('btn-chat').hidden = !net;
+  $('party').hidden = $('btn-chat').hidden = $('btn-signal').hidden = !net;
   if (!net) { $('turn').hidden = true; return; }
   const online = (h) => net.state.players.find((p) => p.id === h.id)?.online;
   $('party').replaceChildren(...g.heroes.filter((h) => h !== g.p).map((h) => el('div', { style: crewColor(h.id), class: h.down ? 'down' : online(h) ? '' : 'off' },
@@ -473,22 +473,38 @@ function turnLine(now, force) {
   if (box.textContent !== text) box.textContent = text;
 }
 
+/** Kirim pesan, tutup panelnya kalau berhasil, atau tampilkan alasannya di `problem`. */
+async function sendChat(msg, problem) {
+  const out = await net?.send('say', msg);
+  if (out?.error) { problem.textContent = out.error; return; }
+  if (msg.text) draft = '';
+  if (problem.isConnected) close();
+}
+const problemLine = () => el('p', { class: 'error', role: 'alert' });
+
 let draft = ''; // ketikan tetap ada kalau panel lain menyela
 function chatPanel() {
   if (!net || !g || g.over) return;
-  const problem = el('p', { class: 'error', role: 'alert' });
-  const send = async (msg) => {
-    const out = await net?.send('say', msg);
-    if (out?.error) { problem.textContent = out.error; return; }
-    if (msg.text) draft = '';
-    if (box.isConnected) close();
-  };
-  const box = el('input', { maxlength: CHAT_MAX, autocomplete: 'off', enterkeyhint: 'send', placeholder: 'Tulis pesan', 'aria-label': 'Pesan untuk regu' });
+  const problem = problemLine(), list = el('div', { class: 'history', role: 'log' });
+  const box = el('input', { maxlength: CHAT_MAX, autofocus: true, autocomplete: 'off', enterkeyhint: 'send', placeholder: 'Tulis pesan', 'aria-label': 'Pesan untuk regu' });
   box.value = draft;
   box.oninput = () => { draft = box.value; };
-  const form = el('form', { class: 'chat', onsubmit(e) { e.preventDefault(); if (box.value.trim()) send({ text: box.value }); } }, box, el('button', { class: 'main' }, 'Kirim'));
-  open('Chat', form, problem,
-    el('div', { class: 'signals' }, ...Object.entries(SIGNALS).map(([k, text]) => el('button', { onclick: () => send({ k }) }, text))), closeRow());
+  const fill = () => {
+    const lines = g.chat || [];
+    list.replaceChildren(...(lines.length ? lines.map((m) => el('p', { style: crewColor(m.id) }, el('b', {}, g.heroes.find((h) => h.id === m.id).name), ` ${m.text}`)) : [el('p', {}, 'Belum ada pesan.')]));
+    list.scrollTop = list.scrollHeight;
+  };
+  open('Chat', list,
+    el('form', { class: 'chat', onsubmit(e) { e.preventDefault(); if (box.value.trim()) sendChat({ text: box.value }, problem); } }, box, el('button', { class: 'main' }, 'Kirim')),
+    problem, closeRow());
+  fill();
+  live = fill;
+}
+
+function signalPanel() {
+  if (!net || !g || g.over) return;
+  const problem = problemLine();
+  open('Beri tanda', el('div', { class: 'signals' }, ...Object.entries(SIGNALS).map(([k, text]) => el('button', { onclick: () => sendChat({ k }, problem) }, text))), problem, closeRow());
 }
 
 async function coopPanel() {
@@ -574,12 +590,13 @@ $('act-stairs').onclick = useStairs;
 $('act-bag').onclick = bagPanel;
 $('btn-menu').onclick = menuPanel;
 $('btn-chat').onclick = chatPanel;
+$('btn-signal').onclick = signalPanel;
 
 const MOVES = {
   ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0],
   KeyQ: [-1, -1], KeyE: [1, -1], KeyZ: [-1, 1], KeyC: [1, 1], Numpad8: [0, -1], Numpad2: [0, 1], Numpad4: [-1, 0], Numpad6: [1, 0], Numpad7: [-1, -1], Numpad9: [1, -1], Numpad1: [-1, 1], Numpad3: [1, 1],
 };
-const KEYS = { KeyF: () => run({ type: 'ability' }), KeyR: () => run({ type: 'ultimate' }), KeyX: explore, Space: () => run({ type: 'wait' }), Numpad5: () => run({ type: 'wait' }), Enter: useStairs, KeyI: bagPanel, KeyT: chatPanel, Escape: menuPanel };
+const KEYS = { KeyF: () => run({ type: 'ability' }), KeyR: () => run({ type: 'ultimate' }), KeyX: explore, Space: () => run({ type: 'wait' }), Numpad5: () => run({ type: 'wait' }), Enter: useStairs, KeyI: bagPanel, KeyT: chatPanel, KeyV: signalPanel, Escape: menuPanel };
 let lastKey = 0;
 addEventListener('keydown', (e) => {
   if (panel.open || $('game').hidden || !g || g.over || e.ctrlKey || e.metaKey || e.altKey) return;

@@ -128,6 +128,9 @@ test('chat sampai ke semua, tanpa memakan giliran, dan tidak bisa membanjiri', a
   assert.equal(room.handle(b.token, { type: 'say', text: ` <b>hai</b>\n${'😎'.repeat(99)}` }).ok, true);
   assert.equal(a.last.game.events[0].text, `<b>hai</b> ${'😎'.repeat(49)}`);
   assert.deepEqual([room.g.turn, room.acted.size], [turn, 0]);
+  assert.deepEqual(a.last.game.chat.map((m) => m.id), [-1, -1]);
+  for (let i = 0; i < 30; i++) { room.players[0].saidAt = 0; room.handle(a.token, { type: 'say', text: `${i}` }); }
+  assert.deepEqual([a.last.game.chat.length, a.last.game.chat.at(-1).text], [20, '29']);
   room.close();
 });
 

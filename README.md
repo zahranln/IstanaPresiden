@@ -35,7 +35,7 @@ Aturannya:
 - Siluman bergerak setelah semua jagoan yang sedang bertarung beraksi, paling lama sepuluh detik. Yang sedang tidak melihat musuh tidak menahan siapa pun.
 - Jagoan yang nyawanya habis pingsan, dan bangun kalau temannya berjalan ke arahnya. Permainan baru kalah kalau semua pingsan.
 - Pengalaman didapat semua orang, kepeng dibagi rata, dan barang milik yang memungut.
-- Tombol **Chat** berisi kolom ketik dan pesan cepat seperti "Tolong!". Pesannya muncul di atas avatar tanpa memakan giliran, dan yang pingsan pun bisa memakainya.
+- Tombol **Chat** untuk mengetik dan melihat 20 pesan terakhir, tombol **Tanda** untuk pesan cepat seperti "Tolong!". Keduanya muncul di atas avatar tanpa memakan giliran, dan yang pingsan pun bisa memakainya.
 - Turun tangga harus bareng. Makin banyak jagoan, makin tebal nyawa musuhnya.
 - Kalau sambungan putus, jagoannya menunggu satu menit sebelum pingsan. Buka lagi alamatnya untuk meneruskan.
 
@@ -75,6 +75,7 @@ Main bareng tidak mencatat rekor dan prasasti, dan hilang kalau servernya dimati
 | I | Tas |
 | 1 sampai 9 | Gunakan isi tas |
 | T | Chat, saat main bareng |
+| V | Beri tanda cepat, saat main bareng |
 
 ## Struktur kode
 

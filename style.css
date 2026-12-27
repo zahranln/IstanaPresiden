@@ -111,9 +111,11 @@ code { font: 16px/1.4 monospace; color: var(--emas); }
 #game:has(#party:not([hidden])) #tip { top: auto; bottom: 250px; }
 #game:has(#party:not([hidden])) #boss { top: 10px; width: 34vw; }
 #game:has(#party:not([hidden])):has(#boss:not([hidden])) #tip { bottom: 300px; }
+.history { max-height: 180px; overflow-y: auto; margin-bottom: 12px; overflow-wrap: anywhere; }
+.history b { color: var(--c); }
 .chat { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; margin-bottom: 12px; }
-.signals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.signals button { padding: 8px 4px; }
+.signals { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.signals button { min-height: 56px; font-size: 24px; }
 .choose + p { margin-top: 12px; }
 
 /* Panel */
