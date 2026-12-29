@@ -43,6 +43,7 @@ Main bareng tidak mencatat rekor dan prasasti, dan hilang kalau servernya dimati
 
 ## Isi game
 
+- **Pertarungan ala soulslike:** siluman mengayun dengan aba-aba petak merah, diselingi sabetan cepat. Menyerang dan berguling memakan stamina, dan berguling membuatmu kebal sesaat. Sengaja dibuat kejam: bot penguji hanya menang sekitar satu dari sepuluh kali.
 - **Empat jagoan:** Pendekar (tebasan memutar), Dukun (bola api), Pemburu (panah), Pawang (memanggil macan).
 - **Sepuluh siluman dan dua bos**, masing-masing dengan kelakuan sendiri: tuyul mencuri lalu kabur, babi ngepet menyeruduk, kuntilanak menembus dinding.
 - **Perlengkapan, jamu, ajian, dan jimat**, ditambah warung Mbok di beberapa lantai.
@@ -70,7 +71,8 @@ Main bareng tidak mencatat rekor dan prasasti, dan hilang kalau servernya dimati
 | F | Jurus |
 | R | Jurus pamungkas |
 | X | Jelajah otomatis |
-| Spasi | Tunggu |
+| Spasi | Berguling ke arah yang ditahan, atau menjauh dari musuh |
+| G | Tunggu |
 | Enter | Pergi ke tangga, lalu turun |
 | I | Tas |
 | 1 sampai 9 | Gunakan isi tas |

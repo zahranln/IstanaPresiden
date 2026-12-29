@@ -1,4 +1,4 @@
-import { CHAT_MAX, CLASSES, ELITES, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, SIGNALS, TRAITS, floorInfo, offerPrice, xpFor } from './data.js';
+import { BREATH, CHAT_MAX, CLASSES, ELITES, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, SIGNALS, TRAITS, floorInfo, offerPrice, xpFor } from './data.js';
 import { T, at } from './map.js';
 import { nextTip } from './tips.js';
 import { KI_MAX, act, delve, exploreTarget, isStack, itemName, monsterAt, newGame, passable, solidAt, offerable, restore, score, seenMonsters, skips, stairs, stats, stepTo } from './game.js';
@@ -212,6 +212,7 @@ function refresh() {
   const { p } = g, s = stats(g), need = xpFor(p.level);
   const bar = (id, part, text) => { $(id).querySelector('i').style.width = `${Math.min(100, part * 100)}%`; $(id).querySelector('b').textContent = text; };
   bar('hp', p.hp / p.maxhp, `${p.hp} / ${p.maxhp}`);
+  bar('stamina', p.stamina / BREATH.max, 'Stamina');
   bar('xp', p.xp / need, `Level ${p.level}`);
   $('facts').replaceChildren(`Lantai ${g.depth}, ${floorInfo(g.depth).name} `, el('br'), el('em', {}, `${p.gold} kepeng`));
   $('status').replaceChildren(...[p.fury && el('span', {}, `Amuk ${p.fury}`), p.poison && el('span', { class: 'bad' }, `Racun ${p.poison}`), p.hidden && el('span', {}, `Tak terlihat ${p.hidden}`), g.p.ally && el('span', {}, `Macan ${g.p.ally.hp}/${g.p.ally.maxhp}`)].filter(Boolean));
@@ -219,6 +220,7 @@ function refresh() {
   a.querySelector('b').textContent = CLASSES[p.cls].ability.name + (p.cd ? ` (${p.cd})` : '');
   a.style.setProperty('--cd', `${Math.min(100, (p.cd / s.cdMax) * 100)}%`);
   a.className = p.cd ? '' : 'main';
+  $('act-roll').disabled = p.stamina < BREATH.roll;
   const u = $('act-ultimate');
   u.querySelector('b').textContent = CLASSES[p.cls].ultimate.name;
   u.style.setProperty('--ki', `${(p.ki / KI_MAX) * 100}%`);
@@ -367,7 +369,7 @@ function scorePanel() {
 }
 
 function helpPanel() {
-  const keys = [['Ketuk peta', 'Jalan ke sana, atau serang musuh di sebelahmu'], ['Ketuk musuh jauh', 'Panah atau bola api, kalau jurusnya siap'], ['Panah, WASD', 'Tahan untuk jalan, arahkan ke musuh untuk menyerang'], ['Q E Z C, numpad', 'Jalan diagonal'], ['F', 'Pakai jurus'], ['R', 'Jurus pamungkas, kalau sudah penuh'], ['X', 'Jelajah otomatis'], ['Spasi', 'Tunggu satu giliran'], ['Enter', 'Pergi ke tangga, lalu turun'], ['I', 'Buka tas'], ['1 sampai 9', 'Gunakan isi tas'], ['T', 'Chat, saat main bareng'], ['V', 'Beri tanda cepat, saat main bareng']];
+  const keys = [['Ketuk peta', 'Jalan ke sana, atau serang musuh di sebelahmu'], ['Ketuk musuh jauh', 'Panah atau bola api, kalau jurusnya siap'], ['Panah, WASD', 'Tahan untuk jalan, arahkan ke musuh untuk menyerang'], ['Q E Z C, numpad', 'Jalan diagonal'], ['F', 'Pakai jurus'], ['R', 'Jurus pamungkas, kalau sudah penuh'], ['X', 'Jelajah otomatis'], ['Spasi', 'Berguling ke arah yang ditahan, atau menjauh dari musuh'], ['G', 'Tunggu satu giliran'], ['Enter', 'Pergi ke tangga, lalu turun'], ['I', 'Buka tas'], ['1 sampai 9', 'Gunakan isi tas'], ['T', 'Chat, saat main bareng'], ['V', 'Beri tanda cepat, saat main bareng']];
   open('Cara main',
     el('p', {}, 'Musuh hanya bergerak kalau kamu bergerak, jadi pikirkan tiap langkah.'),
     el('div', { class: 'keys' }, ...keys.flatMap(([k, v]) => [el('b', {}, k), el('span', {}, v)])),
@@ -586,6 +588,7 @@ function crewEndPanel() {
 
 $('act-ability').onclick = () => { auto = null; run({ type: 'ability' }); };
 $('act-ultimate').onclick = () => { auto = null; run({ type: 'ultimate' }); };
+$('act-roll').onclick = roll;
 $('act-explore').onclick = explore;
 $('act-wait').onclick = () => { auto = null; run({ type: 'wait' }); };
 $('act-stairs').onclick = useStairs;
@@ -598,11 +601,18 @@ const MOVES = {
   ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0],
   KeyQ: [-1, -1], KeyE: [1, -1], KeyZ: [-1, 1], KeyC: [1, 1], Numpad8: [0, -1], Numpad2: [0, 1], Numpad4: [-1, 0], Numpad6: [1, 0], Numpad7: [-1, -1], Numpad9: [1, -1], Numpad1: [-1, 1], Numpad3: [1, 1],
 };
-const KEYS = { KeyF: () => run({ type: 'ability' }), KeyR: () => run({ type: 'ultimate' }), KeyX: explore, Space: () => run({ type: 'wait' }), Numpad5: () => run({ type: 'wait' }), Enter: useStairs, KeyI: bagPanel, KeyT: chatPanel, KeyV: signalPanel, Escape: menuPanel };
+const KEYS = { KeyF: () => run({ type: 'ability' }), KeyR: () => run({ type: 'ultimate' }), KeyX: explore, Space: roll, KeyG: () => run({ type: 'wait' }), Numpad5: () => run({ type: 'wait' }), Enter: useStairs, KeyI: bagPanel, KeyT: chatPanel, KeyV: signalPanel, Escape: menuPanel };
 const held = new Set();
 let fresh = null, bumpAt = 0, lastFrame = 0;
 addEventListener('keyup', (e) => held.delete(e.code));
 addEventListener('blur', () => held.clear());
+
+/** Berguling ke arah tombol yang ditahan; tanpa arah, mesin memilih yang paling aman. */
+function roll() {
+  auto = null;
+  const [dx, dy] = [0, 1].map((n) => Math.sign([...held].reduce((sum, k) => sum + MOVES[k][n], 0)));
+  run(dx || dy ? { type: 'roll', dx, dy } : { type: 'roll' });
+}
 
 /** Jalan bebas selama tombol arah ditahan. Menabrak musuh berarti menyerangnya. */
 function freeWalk(now, dt) {

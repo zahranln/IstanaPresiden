@@ -1,8 +1,8 @@
 // Bot sederhana untuk menguji aturan dan menakar tingkat kesulitan.
-import { act, delve, heroAct, worldTurn, exploreTarget, offerable, solidAt, stairsLocked, newGame, restCap, seenMonsters, stairs, stats, stepTo, visible } from '../src/game.js';
-import { ITEMS, MONSTERS } from '../src/data.js';
+import { act, danger, delve, heroAct, worldTurn, exploreTarget, offerable, solidAt, stairsLocked, newGame, restCap, seenMonsters, stairs, stats, stepTo, visible } from '../src/game.js';
+import { BREATH, ITEMS, MONSTERS } from '../src/data.js';
 import { DIRS, T, at } from '../src/map.js';
-import { passable, monsterAt } from '../src/game.js';
+import { heroAt, passable, monsterAt } from '../src/game.js';
 
 const cheb = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 const worth = (i) => (ITEMS[i.k].atk || 0) + (ITEMS[i.k].def || 0) * 1.5 + (i.plus || 0);
@@ -15,9 +15,11 @@ export function decide(g) {
   const foes = seenMonsters(g).filter((m) => m.awake && (!m.loot || cheb(m, p) === 1));
   const near = foes.filter((m) => cheb(m, p) === 1);
 
-  if (g.danger.some(([x, y]) => x === p.x && y === p.y)) {
-    const out = DIRS.find(([dx, dy]) => passable(g, p.x + dx, p.y + dy) && !monsterAt(g, p.x + dx, p.y + dy) && !g.danger.some(([x, y]) => x === p.x + dx && y === p.y + dy));
+  const red = danger(g);
+  if (red.some(([x, y]) => x === p.x && y === p.y)) {
+    const out = DIRS.find(([dx, dy]) => passable(g, p.x + dx, p.y + dy) && !monsterAt(g, p.x + dx, p.y + dy) && !heroAt(g, p.x + dx, p.y + dy) && !red.some(([x, y]) => x === p.x + dx && y === p.y + dy));
     if (out) return { type: 'move', dx: out[0], dy: out[1] };
+    if (p.stamina >= BREATH.roll) return { type: 'roll' };
   }
   if (p.hp < p.maxhp * 0.4 && foes.length) {
     for (const k of ['jamu', 'sakti', 'kemenyan', 'airsuci', 'loncat', 'halimun']) if (has(k) >= 0) return { type: 'use', i: has(k) };
@@ -37,7 +39,7 @@ export function decide(g) {
   if (foes.length) {
     if (p.cd === 0 && p.cls !== 'pawang' && (p.cls !== 'pendekar' || near.length)) return { type: 'ability' };
     const t = (near.length ? near : foes).sort((a, b) => a.hp - b.hp)[0];
-    if (near.length) return { type: 'move', dx: t.x - p.x, dy: t.y - p.y };
+    if (near.length) return p.stamina < BREATH.attack ? { type: 'wait' } : { type: 'move', dx: t.x - p.x, dy: t.y - p.y };
     if (cheb(t, p) <= 3 && MONSTERS[t.k].ai !== 'tembak') return { type: 'wait' };
     const s = stepTo(g, t.x, t.y);
     return s ? { type: 'move', dx: s[0], dy: s[1] } : { type: 'wait' };
@@ -61,13 +63,14 @@ export function decide(g) {
     const s = stepTo(g, altar.x, altar.y);
     if (s && !solidAt(g, p.x + s[0], p.y + s[1])) return { type: 'move', dx: s[0], dy: s[1] };
   }
-  const go = exploreTarget(g) || stairs(g);
+  const go = exploreTarget(g) || (!stairsLocked(g) && stairs(g));
   if (go) {
     const s = stepTo(g, ...go);
     if (s) return { type: 'move', dx: s[0], dy: s[1] };
   }
   if (g.tiles[at(p.x, p.y)] === T.STAIRS && !stairsLocked(g)) return { type: 'descend' };
-  const sleeper = g.monsters.find((m) => visible(g).has(at(m.x, m.y)));
+  // Penjaga tangga bisa tertahan di lorong, jadi didatangi walau tidak terlihat.
+  const sleeper = g.monsters.find((m) => visible(g).has(at(m.x, m.y))) || (stairsLocked(g) && g.monsters.find((m) => MONSTERS[m.k].boss));
   const s = sleeper && stepTo(g, sleeper.x, sleeper.y);
   return s ? { type: 'move', dx: s[0], dy: s[1] } : { type: 'wait' };
 }

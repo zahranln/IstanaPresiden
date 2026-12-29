@@ -27,6 +27,12 @@ export const ELITES = {
   kebal: { name: 'Kebal', atk: 1, hp: 1.6, speed: 1, def: 2, color: '#f2bd42', desc: 'nyawa dan pertahanannya tebal' },
 };
 
+/** Stamina: biaya menyerang dan berguling, dan yang pulih di giliran tanpa keduanya. */
+export const BREATH = { max: 100, attack: 30, roll: 30, regen: 20 };
+
+/** Sabetan cepat siluman: peluangnya, dan lukanya dibanding ayunan penuh. */
+export const JAB = { chance: 0.4, scale: 0.55 };
+
 export const CLASSES = {
   pendekar: {
     name: 'Pendekar', hp: 34, atk: 5, def: 1, crit: 0.05, dodge: 0.03,
@@ -62,19 +68,20 @@ export const CLASSES = {
 export const petStats = (level, power) => ({ hp: Math.round((18 + level * 6) * power), atk: Math.round((4 + level * 1.4) * power) });
 
 // speed 100 = satu aksi per giliran. ghost = kena dua kali lipat oleh air suci.
+// sweep = lebar ayunan: 'busur' tiga petak di depannya, 'putar' semua petak di sekelilingnya.
 export const MONSTERS = {
-  tikus: { name: 'Tikus Goa', hp: 8, atk: 4, def: 0, xp: 3, speed: 100, depth: [1, 3], w: 10, ai: 'biasa', desc: 'Lemah, tapi jarang sendirian.' },
-  tuyul: { name: 'Tuyul', hp: 11, atk: 4, def: 0, xp: 5, speed: 120, depth: [1, 6], w: 6, ai: 'maling', desc: 'Mencuri kepeng lalu kabur. Bunuh untuk merebutnya kembali.' },
-  ular: { name: 'Ular Weling', hp: 12, atk: 5, def: 0, xp: 7, speed: 120, depth: [2, 4], w: 6, ai: 'racun', desc: 'Cepat dan berbisa, tapi tubuhnya rapuh.' },
-  celeng: { name: 'Babi Ngepet', hp: 18, atk: 7, def: 1, xp: 8, speed: 100, depth: [2, 5], w: 8, ai: 'seruduk', desc: 'Menyeruduk kalau kamu berada segaris dengannya.' },
-  jenglot: { name: 'Jenglot', hp: 16, atk: 7, def: 0, xp: 8, speed: 110, depth: [3, 6], w: 7, ai: 'racun', desc: 'Kukunya beracun.' },
-  pocong: { name: 'Pocong', hp: 35, atk: 12, def: 1, xp: 13, speed: 100, depth: [3, 8], w: 9, ai: 'lompat', ghost: true, desc: 'Melompat dua petak, lalu diam satu giliran.' },
-  kuyang: { name: 'Kuyang', hp: 32, atk: 14, def: 1, xp: 14, speed: 110, depth: [4, 8], w: 7, ai: 'hisap', ghost: true, desc: 'Menghisap darah untuk memulihkan diri.' },
-  kunti: { name: 'Kuntilanak', hp: 40, atk: 18, def: 1, xp: 18, speed: 90, depth: [5, 8], w: 7, ai: 'tembus', ghost: true, desc: 'Melayang menembus dinding.' },
-  leak: { name: 'Leak', hp: 35, atk: 16, def: 1, xp: 19, speed: 90, depth: [5, 8], w: 6, ai: 'tembak', desc: 'Menyemburkan api dari jauh. Dekati secepatnya.' },
-  genderuwo: { name: 'Genderuwo', hp: 72, atk: 22, def: 3, xp: 28, speed: 85, depth: [6, 8], w: 6, ai: 'pental', desc: 'Pukulannya bisa mementalkanmu.' },
-  blorong: { name: 'Nyi Blorong', hp: 75, atk: 9, def: 2, xp: 45, speed: 100, depth: [99, 99], w: 0, ai: 'blorong', boss: true, desc: 'Menjaga tangga lantai 4. Bisanya menyembur lurus, jadi menyingkirlah ke samping.' },
-  buto: { name: 'Buto Ijo', hp: 370, atk: 26, def: 4, xp: 150, speed: 100, depth: [99, 99], w: 0, ai: 'bos', boss: true, desc: 'Jauhi petak merah sebelum hantamannya jatuh.' },
+  tikus: { name: 'Tikus Goa', hp: 20, atk: 12, def: 0, xp: 3, speed: 100, depth: [1, 3], w: 10, ai: 'biasa', desc: 'Lemah, tapi jarang sendirian.' },
+  tuyul: { name: 'Tuyul', hp: 24, atk: 12, def: 0, xp: 5, speed: 120, depth: [1, 6], w: 6, ai: 'maling', desc: 'Mencuri kepeng lalu kabur. Bunuh untuk merebutnya kembali.' },
+  ular: { name: 'Ular Weling', hp: 26, atk: 16, def: 0, xp: 7, speed: 120, depth: [2, 4], w: 6, ai: 'racun', desc: 'Cepat dan berbisa, tapi tubuhnya rapuh.' },
+  celeng: { name: 'Babi Ngepet', hp: 36, atk: 22, def: 1, xp: 8, speed: 100, depth: [2, 5], w: 8, ai: 'seruduk', desc: 'Menyeruduk kalau kamu berada segaris dengannya.' },
+  jenglot: { name: 'Jenglot', hp: 34, atk: 23, def: 0, xp: 8, speed: 110, depth: [3, 6], w: 7, ai: 'racun', desc: 'Kukunya beracun.' },
+  pocong: { name: 'Pocong', hp: 56, atk: 35, def: 1, xp: 13, speed: 100, depth: [3, 8], w: 9, ai: 'lompat', sweep: 'busur', ghost: true, desc: 'Melompat dua petak, lalu diam satu giliran.' },
+  kuyang: { name: 'Kuyang', hp: 54, atk: 39, def: 1, xp: 14, speed: 110, depth: [4, 8], w: 7, ai: 'hisap', sweep: 'busur', ghost: true, desc: 'Menghisap darah untuk memulihkan diri.' },
+  kunti: { name: 'Kuntilanak', hp: 64, atk: 52, def: 1, xp: 18, speed: 90, depth: [5, 8], w: 7, ai: 'tembus', sweep: 'busur', ghost: true, desc: 'Melayang menembus dinding.' },
+  leak: { name: 'Leak', hp: 56, atk: 47, def: 1, xp: 19, speed: 90, depth: [5, 8], w: 6, ai: 'tembak', desc: 'Menyemburkan api dari jauh. Dekati secepatnya.' },
+  genderuwo: { name: 'Genderuwo', hp: 110, atk: 62, def: 3, xp: 28, speed: 85, depth: [6, 8], w: 6, ai: 'pental', sweep: 'putar', desc: 'Pukulannya bisa mementalkanmu.' },
+  blorong: { name: 'Nyi Blorong', hp: 130, atk: 28, def: 2, xp: 45, speed: 100, depth: [99, 99], w: 0, ai: 'blorong', sweep: 'busur', boss: true, desc: 'Menjaga tangga lantai 4. Bisanya menyembur lurus, jadi menyingkirlah ke samping.' },
+  buto: { name: 'Buto Ijo', hp: 480, atk: 54, def: 4, xp: 150, speed: 100, depth: [99, 99], w: 0, ai: 'bos', sweep: 'busur', boss: true, desc: 'Jauhi petak merah sebelum hantamannya jatuh.' },
 };
 
 export const ITEMS = {

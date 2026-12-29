@@ -1,6 +1,6 @@
 import { ELITES, MONSTERS, floorInfo } from './data.js';
 import { H, T, W, at } from './map.js';
-import { living, team, visible } from './game.js';
+import { danger, living, team, visible } from './game.js';
 import { sprite } from './sprites.js';
 import { STEP_MS } from './stride.js';
 
@@ -77,6 +77,7 @@ export class Renderer {
       }
       if (e.t === 'lunge') this.fx.push({ k: 'lunge', id: e.id, to: e.to, at: now, dur: 150 });
       if (e.t === 'shot') this.fx.push({ k: 'shot', kind: e.k, from: e.from, to: e.to, at: now, dur: 170 });
+      if (e.t === 'roll') this.burst(e.x, e.y, 8, '#b9a98a', now);
       if (e.t === 'summon') this.burst(e.x, e.y, 18, '#f2bd42', now);
       if (e.t === 'rescue') this.burst(e.x, e.y, 14, '#9be36b', now);
       if (e.t === 'ultimate') { this.fx.push({ k: 'wave', x: e.x, y: e.y, at: now, dur: 520 }); this.shake = 6; }
@@ -168,7 +169,8 @@ export class Renderer {
 
     for (const [x, y] of this.torches) if (g.explored[at(x, y)]) this.torch(px(x), py(y), s, now + x * 400);
 
-    for (const [x, y] of g.danger) {
+    const red = danger(g);
+    for (const [x, y] of red) {
       ctx.fillStyle = `rgba(230,50,35,${0.42 + Math.sin(now / 90) * 0.14})`;
       ctx.fillRect(px(x) + s, py(y) + s, u - 2 * s, u - 2 * s);
     }
@@ -251,7 +253,7 @@ export class Renderer {
 
     // Garis tepi digambar di atas sosok, supaya petak bahaya di bawah kaki tetap terlihat.
     ctx.strokeStyle = '#ff5a3c'; ctx.lineWidth = s;
-    for (const [x, y] of g.danger) ctx.strokeRect(px(x) + s * 1.5, py(y) + s * 1.5, u - 3 * s, u - 3 * s);
+    for (const [x, y] of red) ctx.strokeRect(px(x) + s * 1.5, py(y) + s * 1.5, u - 3 * s, u - 3 * s);
 
     const lamp = this.pos.get((mate || g.p).id || 0);
     this.light(px(lamp.x) + u / 2, py(lamp.y) + u / 2, u, now, cw, ch);

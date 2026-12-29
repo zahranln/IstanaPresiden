@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { act, delve, foe as foeStats, newGame, promote, restCap, restore, stats, stepTo } from '../src/game.js';
+import { act, danger, delve, foe as foeStats, newGame, promote, restCap, restore, stats, stepTo } from '../src/game.js';
 import { nextTip } from '../src/tips.js';
 import { newlyEarned, readTotals } from '../src/achievements.js';
-import { BAG_SIZE, xpFor } from '../src/data.js';
+import { BAG_SIZE, CLASSES, MONSTERS, xpFor } from '../src/data.js';
 import { DIRS, H, T, W, at } from '../src/map.js';
 import { decide } from '../tools/bot.mjs';
 
@@ -75,7 +75,7 @@ test('jurus punya jeda dan mengenai semua musuh di sekeliling', () => {
 });
 
 test('hantaman Buto Ijo bisa dihindari dengan keluar dari petak merah', () => {
-  const setup = () => { const g = room(); g.depth = 8; foe(g, 'buto', 21, 15, { hp: 260, maxhp: 260, windup: 'slam' }); g.danger = [[20, 15]]; return g; };
+  const setup = () => { const g = room(); g.depth = 8; foe(g, 'buto', 21, 15, { hp: 260, maxhp: 260, windup: 'slam', aim: [[20, 15]] }); return g; };
   const stay = setup(), run = setup();
   act(stay, { type: 'wait' }); act(run, { type: 'move', dx: -1, dy: 0 });
   assert.ok(stay.p.hp < stay.p.maxhp - 20);
@@ -378,4 +378,73 @@ test('petunjuk mengikuti situasi dan tidak berulang', () => {
   seen.add('musuh');
   g.p.hp = 5;
   assert.equal(nextTip(g, seen).id, 'jamu');
+});
+
+const swinging = (g, more) => foe(g, 'tikus', 21, 15, { windup: 'hit', aim: [[20, 15]], ...more });
+
+test('ayunan bisa dihindari dengan menyingkir atau berguling, dan sakit kalau diam', () => {
+  const [stay, step, roll] = [room(), room(), room()];
+  for (const g of [stay, step, roll]) swinging(g);
+  act(stay, { type: 'wait' });
+  act(step, { type: 'move', dx: -1, dy: 0 });
+  act(roll, { type: 'roll', dx: 1, dy: 0 });
+  assert.ok(stay.p.hp < stay.p.maxhp);
+  assert.equal(step.p.hp, step.p.maxhp);
+  assert.equal(roll.p.hp, roll.p.maxhp);
+  assert.equal(roll.p.x, 22, 'berguling menembus musuh');
+});
+
+test('berguling di tempat sempit tetap kebal walau mendarat di petak merah', () => {
+  const g = room();
+  swinging(g, { aim: [[20, 15], [18, 15]] });
+  act(g, { type: 'roll', dx: -1, dy: 0 });
+  assert.equal(g.p.x, 18);
+  assert.equal(g.p.hp, g.p.maxhp);
+  assert.equal(g.p.rolling, false);
+});
+
+test('siluman cepat tidak mengayun dan menghantam dalam satu giliran', () => {
+  for (let i = 0; i < 40; i++) {
+    const g = room(), m = foe(g, 'ular', 21, 15, { energy: 99 });
+    g.rng += i * 7919;
+    act(g, { type: 'wait' });
+    if (m.windup) assert.ok(m.aim.some(([x, y]) => x === g.p.x && y === g.p.y));
+    else assert.ok(!g.events.some((e) => e.t === 'windup'));
+  }
+});
+
+test('stamina habis menahan serangan, dan pulih saat tidak menyerang', () => {
+  const g = room(), hit = { type: 'move', dx: 1, dy: 0 };
+  foe(g, 'tikus', 21, 15, { hp: 900, maxhp: 900, stun: 99 });
+  assert.deepEqual([1, 2, 3, 4].map(() => act(g, hit)), [true, true, true, false]);
+  const { turn } = g;
+  act(g, { type: 'roll' });
+  assert.equal(g.turn, turn, 'berguling juga butuh stamina');
+  act(g, { type: 'wait' });
+  assert.equal(act(g, hit), true);
+});
+
+test('musuh yang pingsan batal mengayun, dan yang mati menghapus petak merahnya', () => {
+  const g = room(), m = swinging(g, { stun: 1 });
+  assert.equal(danger(g).length, 1);
+  act(g, { type: 'wait' });
+  assert.equal(danger(g).length, 0);
+  assert.equal(g.p.hp, g.p.maxhp);
+  Object.assign(m, { hp: 1, windup: 'hit', aim: [[20, 15]] });
+  act(g, { type: 'move', dx: 1, dy: 0 });
+  assert.equal(danger(g).length, 0);
+});
+
+test('tidak ada siluman yang mati sekali pukul oleh jagoan baru', () => {
+  for (const cls of Object.keys(CLASSES)) for (const k of Object.keys(MONSTERS)) {
+    const g = room(cls), m = foe(g, k, 21, 15, { hp: MONSTERS[k].hp, maxhp: MONSTERS[k].hp, awake: false });
+    act(g, { type: 'move', dx: 1, dy: 0 });
+    assert.ok(m.hp > 0, `${cls} vs ${k}`);
+  }
+});
+
+test('save lama tanpa stamina tetap bisa dibuka', () => {
+  const g = newGame({ seed: 'lama' });
+  delete g.p.stamina;
+  assert.equal(restore(JSON.stringify(g)).p.stamina, 100);
 });
