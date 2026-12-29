@@ -4,7 +4,7 @@ import { Room } from '../server/room.mjs';
 import { createGameServer } from '../server/index.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const FAST = { calm: 15, fight: 80, perk: 120, idle: 20, away: 60, empty: 60_000 };
+const FAST = { calm: 15, fight: 80, perk: 120, idle: 20, say: 40, jab: 30, away: 60, empty: 60_000 };
 
 function crew(n, pace = FAST) {
   const room = new Room({ pace, seed: () => 'ruang' });
@@ -111,6 +111,29 @@ test('tuan rumah pergi: yang berikutnya jadi tuan rumah; semua pergi: ruang tutu
   assert.equal(room.players.length, 0);
 });
 
+test('chat sampai ke semua, tanpa memakan giliran, dan tidak bisa membanjiri', async () => {
+  const { room, players: [a, b] } = crew(2);
+  const say = (k) => room.handle(b.token, { type: 'say', k });
+  assert.ok(say('siap').error, 'belum bermain');
+  room.handle(a.token, { type: 'start' });
+  const { turn } = room.g;
+  room.g.heroes[1].down = true;
+  assert.ok(say('constructor').error);
+  for (const text of ['', ' \n\u200b ', null, undefined]) assert.ok(room.handle(b.token, { type: 'say', text }).error);
+  assert.equal(say('tolong').ok, true, 'yang pingsan boleh');
+  assert.deepEqual(a.last.game.events, [{ t: 'say', id: -1, text: 'Tolong!' }]);
+  assert.equal(a.last.game.log.at(-1).text, 'P1: Tolong!');
+  assert.ok(say('sini').error, 'terlalu cepat');
+  await sleep(50);
+  assert.equal(room.handle(b.token, { type: 'say', text: ` <b>hai</b>\n${'😎'.repeat(99)}` }).ok, true);
+  assert.equal(a.last.game.events[0].text, `<b>hai</b> ${'😎'.repeat(49)}`);
+  assert.deepEqual([room.g.turn, room.acted.size], [turn, 0]);
+  assert.deepEqual(a.last.game.chat.map((m) => m.id), [-1, -1]);
+  for (let i = 0; i < 30; i++) { room.players[0].saidAt = 0; room.handle(a.token, { type: 'say', text: `${i}` }); }
+  assert.deepEqual([a.last.game.chat.length, a.last.game.chat.at(-1).text], [20, '29']);
+  room.close();
+});
+
 test('aksi ngawur ditolak tanpa mengubah permainan', () => {
   const { room, players: [a], act } = crew(2);
   room.handle(a.token, { type: 'start' });
@@ -170,4 +193,26 @@ test('server: berkas game saja yang terbuka, dan dua pemain bisa bermain lewat H
     await new Promise((r) => server.close(r));
     room.close();
   }
+});
+
+test('sabetan jatuh sendiri saat waktunya habis, tanpa menunggu pemain', async () => {
+  const { room, players: [a, b], act } = crew(2, { ...FAST, fight: 5000 });
+  room.handle(a.token, { type: 'start' });
+  const [h0, h1] = room.g.heroes;
+  Object.assign(h0, { hp: 90, maxhp: 90, dodge: 0 });
+  scene(room, 0);
+  const [m] = room.g.monsters;
+  // Sisi yang tidak ditempati teman.
+  m.y = h0.y * 2 - h1.y; m.x = h0.x * 2 - h1.x;
+  for (let i = 0; i < 60 && m.windup !== 'sabet'; i++) {
+    Object.assign(m, { windup: null, aim: null, rest: false, energy: 0 });
+    act(a, { type: 'wait' }); act(b, { type: 'wait' });
+  }
+  assert.equal(m.windup, 'sabet');
+  const target = [h0, h1].find((h) => m.aim[0][0] === h.x && m.aim[0][1] === h.y), { hp } = target, { turn } = room.g;
+  await sleep(80);
+  assert.equal(m.windup, null);
+  assert.ok(target.hp < hp);
+  assert.equal(room.g.turn, turn);
+  room.close();
 });

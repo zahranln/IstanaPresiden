@@ -35,6 +35,7 @@ Aturannya:
 - Siluman bergerak setelah semua jagoan yang sedang bertarung beraksi, paling lama sepuluh detik. Yang sedang tidak melihat musuh tidak menahan siapa pun.
 - Jagoan yang nyawanya habis pingsan, dan bangun kalau temannya berjalan ke arahnya. Permainan baru kalah kalau semua pingsan.
 - Pengalaman didapat semua orang, kepeng dibagi rata, dan barang milik yang memungut.
+- Tombol **Chat** untuk mengetik dan melihat 20 pesan terakhir, tombol **Tanda** untuk pesan cepat seperti "Tolong!". Keduanya muncul di atas avatar tanpa memakan giliran, dan yang pingsan pun bisa memakainya.
 - Turun tangga harus bareng. Makin banyak jagoan, makin tebal nyawa musuhnya.
 - Kalau sambungan putus, jagoannya menunggu satu menit sebelum pingsan. Buka lagi alamatnya untuk meneruskan.
 
@@ -42,6 +43,7 @@ Main bareng tidak mencatat rekor dan prasasti, dan hilang kalau servernya dimati
 
 ## Isi game
 
+- **Pertarungan ala soulslike:** siluman mengayun dengan aba-aba petak merah, diselingi sabetan cepat yang petaknya kuning hanya sekejap. Menyerang dan berguling memakan stamina, dan berguling membuatmu kebal sesaat. Sengaja dibuat kejam: bot penguji hanya menang sekitar satu dari sepuluh kali.
 - **Empat jagoan:** Pendekar (tebasan memutar), Dukun (bola api), Pemburu (panah), Pawang (memanggil macan).
 - **Sepuluh siluman dan dua bos**, masing-masing dengan kelakuan sendiri: tuyul mencuri lalu kabur, babi ngepet menyeruduk, kuntilanak menembus dinding.
 - **Perlengkapan, jamu, ajian, dan jimat**, ditambah warung Mbok di beberapa lantai.
@@ -64,15 +66,18 @@ Main bareng tidak mencatat rekor dan prasasti, dan hilang kalau servernya dimati
 | Tombol | Aksi |
 |---|---|
 | Ketuk atau klik peta | Jalan ke sana, serang musuh di sebelah, atau tembak musuh jauh |
-| Panah, WASD, numpad | Jalan dan menyerang |
+| Panah, WASD, numpad | Tahan untuk jalan bebas, arahkan ke musuh untuk menyerang |
 | Q E Z C | Jalan diagonal |
 | F | Jurus |
 | R | Jurus pamungkas |
 | X | Jelajah otomatis |
-| Spasi | Tunggu |
+| Spasi | Berguling ke arah yang ditahan, atau menjauh dari musuh |
+| G | Tunggu |
 | Enter | Pergi ke tangga, lalu turun |
 | I | Tas |
 | 1 sampai 9 | Gunakan isi tas |
+| T | Chat, saat main bareng |
+| V | Beri tanda cepat, saat main bareng |
 
 ## Struktur kode
 
@@ -85,6 +90,7 @@ Main bareng tidak mencatat rekor dan prasasti, dan hilang kalau servernya dimati
 | `src/tips.js` | Petunjuk pemula |
 | `src/achievements.js` | Prasasti dan catatan seumur hidup |
 | `src/main.js` | Antarmuka dan masukan |
+| `src/stride.js` | Gerak bebas jagoan di antara petak |
 | `src/net.js` | Sambungan browser ke server main bareng |
 | `server/room.mjs` | Ruang, ronde, dan pemain yang terputus |
 | `server/index.mjs` | Server HTTP: berkas game dan siaran keadaan |

@@ -1,7 +1,7 @@
 // Aturan game. Tidak menyentuh DOM, dan seluruh state berupa JSON polos
 // sehingga save game cukup JSON.stringify(g).
 import { chance, hashSeed, int, pick, rand, shuffle, weighted } from './rng.js';
-import { BAG_SIZE, CLASSES, ELITES, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, deepScale, floorInfo, offerPrice, petStats, xpFor } from './data.js';
+import { BAG_SIZE, BREATH, CLASSES, ELITES, ITEMS, JAB, LAST_DEPTH, MONSTERS, OFFERS, PERKS, deepScale, floorInfo, offerPrice, petStats, xpFor } from './data.js';
 import { DIRS, H, T, W, at, distances, fov, generate, inside } from './map.js';
 
 export const VERSION = 1;
@@ -20,7 +20,7 @@ function makeHero(cls) {
     x: 0, y: 0, cls, hp: c.hp, maxhp: c.hp, atk: c.atk, def: c.def, crit: c.crit, dodge: c.dodge,
     power: 1, haste: 0, regen: 0, level: 1, xp: 0, gold: 0, cd: 0, poison: 0, hidden: 0, ki: 0, fury: 0,
     weapon: { k: c.weapon, plus: 0 }, armor: { k: c.armor, plus: 0 }, charm: null,
-    bag: c.bag.map((i) => ({ ...i })), perks: null, ally: null,
+    bag: c.bag.map((i) => ({ ...i })), perks: null, ally: null, stamina: BREATH.max,
   };
 }
 
@@ -46,7 +46,7 @@ function enterFloor(g) {
   g.depth++;
   const arena = g.depth === LAST_DEPTH, deep = g.depth > LAST_DEPTH;
   const map = generate(g, { arena, theme: floorInfo(g.depth).theme });
-  Object.assign(g, { tiles: map.tiles, explored: new Array(W * H).fill(0), monsters: [], items: [], props: [], danger: [], shop: null });
+  Object.assign(g, { tiles: map.tiles, explored: new Array(W * H).fill(0), monsters: [], items: [], props: [], shop: null });
   const crew = team(g), extra = crew.length - 1;
   for (const h of crew) {
     h.x = h.y = -9;
@@ -201,6 +201,8 @@ export const skips = (g, i) => (Array.isArray(i.left) ? i.left.includes(g.p.id) 
 const leftMark = (g, before) => (g.heroes ? [...(before || []), g.p.id] : true);
 
 export const monsterAt = (g, x, y) => g.monsters.find((m) => m.x === x && m.y === y);
+/** Petak merah: semua yang akan dihantam siluman yang sedang ancang-ancang. */
+export const danger = (g) => g.monsters.flatMap((m) => m.aim || []);
 export const propAt = (g, x, y) => g.props.find((p) => p.x === x && p.y === y);
 export const isStack = (i) => !ITEMS[i.k]?.slot;
 export const itemName = (i) => (i.k === 'kepeng' ? `${i.n} kepeng` : i.k === 'mustika' ? 'Mustika Desa' : ITEMS[i.k].name + (i.plus ? ` +${i.plus}` : ''));
@@ -336,6 +338,14 @@ export function knockOut(g, id, by) {
   faint(g, by);
 }
 
+/** Pesan ke seluruh regu. Tidak memakan giliran, dan yang pingsan pun boleh. */
+export function chat(g, id, text) {
+  const { name } = g.heroes.find((h) => h.id === id);
+  g.events = [{ t: 'say', id, text }];
+  g.chat = [...(g.chat || []), { id, text }].slice(-20);
+  tell(g, `${name}: ${text}`, 'penting');
+}
+
 const ACTIONS = {
   wait: () => true,
 
@@ -343,7 +353,7 @@ const ACTIONS = {
     const { p } = g, x = p.x + dx, y = p.y + dy;
     if (Math.max(Math.abs(dx), Math.abs(dy)) !== 1) return false;
     const m = monsterAt(g, x, y);
-    if (m) { strike(g, m); return true; }
+    if (m) { if (!spend(g, BREATH.attack)) return false; strike(g, m); return true; }
     const mate = heroAt(g, x, y);
     if (mate?.down) return revive(g, mate);
     const solid = solidAt(g, x, y);
@@ -354,6 +364,21 @@ const ACTIONS = {
     if (swap) { swap.x = p.x; swap.y = p.y; }
     p.x = x; p.y = y;
     g.events.push({ t: 'step' });
+    arrive(g);
+    return true;
+  },
+
+  /** Berguling sampai dua petak, boleh menembus sosok lain, dan kebal sampai giliran ini selesai. */
+  roll(g, { dx, dy }) {
+    const { p } = g;
+    if (dx === undefined) [dx, dy] = rollAway(g);
+    if (Math.max(Math.abs(dx), Math.abs(dy)) !== 1) return false;
+    const to = rollTo(g, dx, dy);
+    if (!to) { say(g, 'Tidak ada ruang untuk berguling ke sana.'); return false; }
+    if (!spend(g, BREATH.roll)) return false;
+    [p.x, p.y] = to;
+    p.rolling = true;
+    g.events.push({ t: 'roll', x: p.x, y: p.y });
     arrive(g);
     return true;
   },
@@ -552,6 +577,40 @@ function give(g, item) {
   return true;
 }
 
+function spend(g, n) {
+  const { p } = g;
+  if (p.stamina < n) {
+    const text = 'Napasmu habis. Mundur atau tunggu sebentar.';
+    if (g.log.at(-1)?.text !== text) say(g, text, 'buruk');
+    return false;
+  }
+  p.stamina -= n;
+  p.winded = true;
+  return true;
+}
+
+function rollTo(g, dx, dy) {
+  let to = null;
+  for (let n = 1; n <= 2; n++) {
+    const x = g.p.x + dx * n, y = g.p.y + dy * n;
+    if (!passable(g, x, y)) break;
+    if (!monsterAt(g, x, y) && !heroAt(g, x, y) && !allyAt(g, x, y)) to = [x, y];
+  }
+  return to;
+}
+
+/** Arah berguling kalau pemain tidak memilih: keluar dari petak merah, sejauh mungkin dari musuh. */
+function rollAway(g) {
+  const red = danger(g), foes = seenMonsters(g).filter((m) => m.awake);
+  const worth = (dir) => {
+    const to = rollTo(g, ...dir);
+    if (!to) return -Infinity;
+    const [x, y] = to;
+    return Math.min(9, ...foes.map((m) => cheb(m, { x, y }))) - (red.some((c) => c[0] === x && c[1] === y) ? 50 : 0) - (g.tiles[at(x, y)] === T.TRAP ? 20 : 0);
+  };
+  return DIRS.reduce((a, b) => (worth(b) > worth(a) ? b : a));
+}
+
 function arrive(g) {
   const { p } = g;
   if (g.tiles[at(p.x, p.y)] === T.TRAP) {
@@ -597,6 +656,9 @@ function pickUp(g, ground) {
 }
 
 function revive(g, mate) {
+  // Macan bisa sedang berdiri di atas yang pingsan.
+  const pet = allyAt(g, mate.x, mate.y);
+  if (pet) [pet.x, pet.y] = freeNear(g, mate.x, mate.y) || freeSpot(g);
   mate.down = false;
   mate.hp = Math.ceil(mate.maxhp * 0.3);
   mate.poison = 0;
@@ -658,13 +720,11 @@ function hurt(g, m, dmg, crit = false) {
   say(g, `${name} tumbang.`, 'baik');
   if (m.loot) drop(g, { k: 'kepeng', n: m.loot }, landing(g, m));
   if (d.boss && g.depth !== LAST_DEPTH) {
-    g.danger = [];
     drop(g, { ...rollGear(g, 2) }, landing(g, m));
     drop(g, { k: 'sakti', n: 1 }, landing(g, m));
     drop(g, { k: 'kepeng', n: 45 }, landing(g, m));
     tell(g, `${d.name} lenyap jadi asap. Tangga terbuka!`, 'penting');
   } else if (d.boss) {
-    g.danger = [];
     for (const o of g.monsters) g.events.push({ t: 'die', x: o.x, y: o.y, k: o.k });
     g.monsters = [];
     drop(g, { k: 'mustika' }, landing(g, m));
@@ -754,6 +814,8 @@ function takePerk(g, k) {
 
 function endTurn(g) {
   const me = g.p;
+  slash(g); // pemain sudah beraksi: yang belum menyingkir kena
+  if (g.over) return;
   g.turn++;
   each(g, (h) => { if (h.ally) allyTurn(g); });
   const views = new Map();
@@ -786,7 +848,7 @@ function quarry(g, m, views) {
 function monsterTurn(g, m, { see, walk }) {
   const { p } = g;
   if (m.venom > 0) { m.venom--; hurt(g, m, 2 + Math.floor(g.depth / 4)); if (m.hp <= 0) return; }
-  if (m.stun > 0) { m.stun--; return; }
+  if (m.stun > 0) { m.stun--; m.windup = m.aim = null; return; }
   const near = see.has(at(m.x, m.y));
   if (!m.awake) {
     if (near && !p.hidden && chance(g, cheb(m, p) <= 3 ? 0.55 : 0.22)) {
@@ -799,12 +861,19 @@ function monsterTurn(g, m, { see, walk }) {
   m.lost = near && !p.hidden ? 0 : m.lost + 1;
   if (m.lost > 14 && !MONSTERS[m.k].boss) { m.awake = false; m.lost = 0; return; }
   m.energy += foe(m).speed;
-  while (m.energy >= 100 && !g.over && !p.down) { m.energy -= 100; think(g, m, walk, see); }
+  while (m.energy >= 100 && !g.over && !p.down) {
+    m.energy -= 100;
+    think(g, m, walk, see);
+    // Siluman cepat pun tidak boleh mengayun dan menghantam dalam giliran yang sama.
+    if (m.windup) break;
+  }
 }
 
 function upkeep(g) {
   const { p } = g;
   if (p.cd > 0) p.cd--;
+  if (!p.winded) p.stamina = Math.min(BREATH.max, p.stamina + BREATH.regen);
+  p.winded = p.rolling = false;
   if (p.hidden > 0) p.hidden--;
   if (p.fury > 0) p.fury--;
   if (p.ally?.fury > 0) p.ally.fury--;
@@ -823,26 +892,24 @@ function wander(g, views) {
 
 function think(g, m, walk, see) {
   const { p } = g, ai = MONSTERS[m.k].ai;
+  if (m.windup in SWINGS) return release(g, m);
+  if (m.rest) { m.rest = false; return; }
   // Musuh melawan macan kalau pemain di luar jangkauan, dan kadang memilihnya walau keduanya dekat.
   const owner = living(g).find((h) => h.ally && cheb(h.ally, m) === 1);
-  const tempted = owner && !m.windup && !m.loot && !m.rest && (p.hidden > 0 || cheb(m, p) > 1 || chance(g, 0.5));
+  const tempted = owner && !m.windup && !m.loot && (p.hidden > 0 || cheb(m, p) > 1 || chance(g, 0.5));
   if (tempted && !(MONSTERS[m.k].boss && chance(g, 0.4))) return maul(g, m, owner);
-  if (p.hidden > 0) return roam(g, m);
+  if (p.hidden > 0 && !m.windup) return roam(g, m);
   if (ai === 'blorong') return blorongTurn(g, m, walk);
   if (ai === 'bos') return bossTurn(g, m, walk);
   if (ai === 'maling' && m.loot) return flee(g, m, walk);
-  if (ai === 'lompat') {
-    if (m.rest) { m.rest = false; return; }
-    if (cheb(m, p) > 1) { chase(g, m, walk); if (cheb(m, p) > 1) { chase(g, m, walk); m.rest = true; } return; }
-  }
-  if (cheb(m, p) === 1) return bite(g, m);
-  if (ai === 'tembak' && see.has(at(m.x, m.y)) && cheb(m, p) <= 6 && chance(g, 0.6)) {
-    g.events.push({ t: 'shot', k: 'ember', from: [m.x, m.y], to: [p.x, p.y] });
-    return bite(g, m, 0.75);
-  }
+  if (ai === 'lompat' && cheb(m, p) > 1) { chase(g, m, walk); if (cheb(m, p) > 1) { chase(g, m, walk); m.rest = true; } return; }
+  if (cheb(m, p) === 1) return swing(g, m);
+  if (ai === 'tembak' && see.has(at(m.x, m.y)) && cheb(m, p) <= 6 && chance(g, 0.6)) return swing(g, m, 'ember', [[p.x, p.y]]);
   if (ai === 'seruduk' && see.has(at(m.x, m.y))) {
     const dx = Math.sign(p.x - m.x), dy = Math.sign(p.y - m.y), n = cheb(m, p);
-    if (n <= 5 && m.x + dx * n === p.x && m.y + dy * n === p.y && runUp(g, m, dx, dy, n - 1)) return bite(g, m, 1.2);
+    if (n <= 5 && m.x + dx * n === p.x && m.y + dy * n === p.y && lane(g, m, dx, dy, n - 1)) {
+      return swing(g, m, 'seruduk', Array.from({ length: n + 1 }, (_, i) => [m.x + dx * (i + 1), m.y + dy * (i + 1)]));
+    }
   }
   if (ai === 'tembus') {
     // Dinding tidak masalah, tapi Mbok dan siluman lain tetap harus diputari.
@@ -872,7 +939,8 @@ function allyTurn(g) {
   const goal = prey || p;
   if (!prey && cheb(a, p) <= 1) return;
   const walk = distances(goal.x, goal.y, (x, y) => passable(g, x, y));
-  const safe = options(g, a).filter(([x, y]) => walk[at(x, y)] >= 0 && !g.danger.some(([dx, dy]) => dx === x && dy === y));
+  const red = danger(g);
+  const safe = options(g, a).filter(([x, y]) => walk[at(x, y)] >= 0 && !red.some(([dx, dy]) => dx === x && dy === y));
   safe.sort((m, n) => walk[at(...m)] - walk[at(...n)]);
   if (safe[0] && walk[at(...safe[0])] <= walk[at(a.x, a.y)]) goTo(a, safe[0]);
 }
@@ -892,9 +960,9 @@ function maul(g, m, owner) {
   woundAlly(g, owner, Math.max(1, foe(m).atk + int(g, -1, 1)));
 }
 
-function runUp(g, m, dx, dy, n) {
+/** Lurus ke depan sejauh n petak, tidak ada yang menghalangi. */
+function lane(g, m, dx, dy, n) {
   for (let i = 1; i <= n; i++) if (!free(g, m.x + dx * i, m.y + dy * i)) return false;
-  m.x += dx * n; m.y += dy * n;
   return true;
 }
 
@@ -919,7 +987,7 @@ function chase(g, m, walk) {
 function flee(g, m, walk) {
   const steps = options(g, m).sort((a, b) => walk[at(...b)] - walk[at(...a)]);
   if (steps[0] && walk[at(...steps[0])] >= walk[at(m.x, m.y)]) goTo(m, steps[0]);
-  else if (cheb(m, g.p) === 1) bite(g, m);
+  else if (cheb(m, g.p) === 1) swing(g, m);
 }
 
 function roam(g, m) {
@@ -927,9 +995,58 @@ function roam(g, m) {
   if (steps.length && chance(g, 0.5)) goTo(m, pick(g, steps));
 }
 
-function bite(g, m, scale = 1) {
+// Ancang-ancang siluman biasa, dan pengali lukanya.
+const SWINGS = { hit: 1, ember: 0.75, seruduk: 1.2 };
+
+/** Ancang-ancang: petaknya merah sekarang, hantamannya jatuh saat siluman ini bergerak lagi. */
+function swing(g, m, kind = 'hit', cells = null) {
+  const { p } = g, { sweep } = MONSTERS[m.k];
+  // Sebagian serangan jarak dekat adalah sabetan cepat: lebih ringan, tapi aba-abanya hanya sekejap (lihat landJabs).
+  // Yang sedang memilih ilmu tidak bisa bereaksi, jadi tidak disabet.
+  if (kind === 'hit' && !p.perks && chance(g, JAB.chance)) {
+    m.windup = 'sabet';
+    m.aim = [[p.x, p.y]];
+    g.events.push({ t: 'jab' });
+    return;
+  }
+  const near = (x, y) => (sweep === 'putar' ? 0 : Math.abs(x - p.x) + Math.abs(y - p.y));
+  m.windup = kind;
+  m.aim = (cells || [[p.x, p.y], ...(sweep ? DIRS.map(([dx, dy]) => [m.x + dx, m.y + dy]).filter(([x, y]) => (x !== p.x || y !== p.y) && near(x, y) <= 1) : [])])
+    .filter(([x, y]) => inside(x, y) && g.tiles[at(x, y)] !== T.WALL);
+  g.events.push({ t: 'windup' });
+}
+
+function release(g, m) {
+  const kind = m.windup, cells = m.aim || [], [first] = cells;
+  m.windup = m.aim = null;
+  // Ayunan besar meninggalkan celah satu giliran untuk dibalas.
+  m.rest = kind === 'seruduk' || !!MONSTERS[m.k].sweep;
+  if (first) g.events.push(kind === 'ember' ? { t: 'shot', k: kind, from: [m.x, m.y], to: first } : { t: 'lunge', id: m.id, to: first });
+  crush(g, cells, foe(m).atk, () => bite(g, m, SWINGS[kind]));
+  if (kind === 'seruduk') for (const [x, y] of cells) { if (!free(g, x, y)) break; m.x = x; m.y = y; }
+}
+
+export const jabs = (g) => g.monsters.filter((m) => m.windup === 'sabet');
+
+function slash(g) {
+  for (const m of jabs(g)) {
+    if (g.over) return;
+    const cells = m.aim;
+    m.windup = m.aim = null;
+    if (m.stun > 0) continue;
+    g.events.push({ t: 'lunge', id: m.id, to: cells[0] });
+    crush(g, cells, Math.round(foe(m).atk * JAB.scale), () => bite(g, m, JAB.scale));
+  }
+}
+
+/** Waktu menghindar habis: jatuhkan semua sabetan tanpa memakan giliran. Dipanggil JAB.ms setelah aba-abanya. */
+export function landJabs(g) {
+  g.events = [];
+  slash(g);
+}
+
+function bite(g, m, scale) {
   const { p } = g, d = { ...MONSTERS[m.k], ...foe(m) }, s = stats(g);
-  if (scale !== 0.75) g.events.push({ t: 'lunge', id: m.id, to: [p.x, p.y] });
   if (chance(g, s.dodge)) {
     say(g, `Kamu menghindari ${d.name}.`);
     g.events.push({ t: 'miss', x: p.x, y: p.y });
@@ -952,25 +1069,29 @@ function bite(g, m, scale = 1) {
   }
 }
 
-/** Hantam semua yang berdiri di petak merah: macan kena `petDmg`, jagoan lewat `fn`. */
-function crush(g, petDmg, fn) {
-  const inside = (who) => g.danger.some(([x, y]) => x === who.x && y === who.y);
+/** Hantam semua yang berdiri di petak merah: macan kena `petDmg`, jagoan lewat `fn` kecuali sedang berguling. */
+function crush(g, cells, petDmg, fn) {
+  const inside = (who) => cells.some(([x, y]) => x === who.x && y === who.y);
   for (const h of team(g)) if (h.ally && inside(h.ally)) woundAlly(g, h, petDmg);
-  each(g, (h) => { if (inside(h)) fn(h); });
+  each(g, (h) => {
+    if (!inside(h)) return;
+    if (h.rolling) g.events.push({ t: 'miss', x: h.x, y: h.y });
+    else fn(h);
+  });
 }
 
 function blorongTurn(g, m, walk) {
   const { p } = g;
   if (m.windup) {
-    m.windup = null;
-    g.events.push({ t: 'slam', cells: g.danger, k: 'bisa' });
-    crush(g, 10, (h) => {
-      const dmg = Math.max(3, Math.round(13 * (m.pow || 1)) + int(g, -1, 1) - stats(g).def);
+    const cells = m.aim || [];
+    m.windup = m.aim = null;
+    g.events.push({ t: 'slam', cells, k: 'bisa' });
+    crush(g, cells, 10, (h) => {
+      const dmg = Math.max(3, Math.round(27 * (m.pow || 1)) + int(g, -1, 1) - stats(g).def);
       say(g, `Semburan bisa melepuhkanmu, ${dmg}!`, 'buruk');
       h.poison = Math.max(h.poison, 4);
       wound(g, dmg, 'Nyi Blorong');
     });
-    g.danger = [];
     return;
   }
   if (!m.phase && m.hp < m.maxhp / 2) {
@@ -990,24 +1111,23 @@ function blorongTurn(g, m, walk) {
       cells.push([x, y]);
     }
     m.windup = 'bisa';
-    g.danger = cells;
+    m.aim = cells;
     tell(g, 'Nyi Blorong menarik napas. Menyingkir ke samping!', 'penting');
-  } else if (n === 1) bite(g, m);
+  } else if (n === 1) swing(g, m);
   else chase(g, m, walk);
 }
 
 function bossTurn(g, m, walk) {
   const { p } = g;
   if (m.windup) {
-    const kind = m.windup;
-    m.windup = null;
-    g.events.push({ t: 'slam', cells: g.danger });
-    crush(g, kind === 'slam' ? 24 : 17, () => {
-      const dmg = Math.max(4, Math.round((kind === 'slam' ? 40 : 29) * (m.pow || 1)) + int(g, -2, 2) - stats(g).def);
+    const kind = m.windup, cells = m.aim || [];
+    m.windup = m.aim = null;
+    g.events.push({ t: 'slam', cells });
+    crush(g, cells, kind === 'slam' ? 24 : 17, () => {
+      const dmg = Math.max(4, Math.round((kind === 'slam' ? 66 : 48) * (m.pow || 1)) + int(g, -2, 2) - stats(g).def);
       say(g, kind === 'slam' ? `Hantaman Buto Ijo meremukkanmu, ${dmg}!` : `Batu besar menimpamu, ${dmg}!`, 'buruk');
       wound(g, dmg, 'Buto Ijo');
     });
-    g.danger = [];
     return;
   }
   const phase = m.hp < m.maxhp / 3 ? 2 : m.hp < (m.maxhp * 2) / 3 ? 1 : 0;
@@ -1021,13 +1141,13 @@ function bossTurn(g, m, walk) {
   const n = cheb(m, p);
   if (n <= 2 && chance(g, 0.3)) {
     m.windup = 'slam';
-    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if ((x || y) && passable(g, m.x + x, m.y + y)) g.danger.push([m.x + x, m.y + y]);
+    m.aim = DIRS.map(([dx, dy]) => [m.x + dx, m.y + dy]).filter(([x, y]) => passable(g, x, y));
     tell(g, 'Buto Ijo mengangkat gadanya. Menjauh!', 'penting');
   } else if (n > 2 && chance(g, 0.45)) {
     m.windup = 'batu';
-    g.danger = [[p.x, p.y], ...DIRS.slice(0, 4).map(([dx, dy]) => [p.x + dx, p.y + dy]).filter(([x, y]) => passable(g, x, y))];
+    m.aim = [[p.x, p.y], ...DIRS.slice(0, 4).map(([dx, dy]) => [p.x + dx, p.y + dy]).filter(([x, y]) => passable(g, x, y))];
     tell(g, 'Buto Ijo mencungkil batu besar. Menyingkir!', 'penting');
-  } else if (n === 1) bite(g, m);
+  } else if (n === 1) swing(g, m);
   else chase(g, m, walk);
 }
 
@@ -1084,7 +1204,7 @@ export function restore(json) {
     // Save dari versi sebelum ada macan dan sesajen.
     g.p.ally ??= g.ally ?? null; g.p.perks ??= g.perks ?? null;
     delete g.ally; delete g.perks;
-    g.slain ??= {}; g.offered ??= 0; g.saved ??= 0; g.p.ki ??= 0; g.p.fury ??= 0;
+    g.slain ??= {}; g.offered ??= 0; g.saved ??= 0; g.p.ki ??= 0; g.p.fury ??= 0; g.p.stamina ??= BREATH.max;
     return g;
   } catch { return null; }
 }

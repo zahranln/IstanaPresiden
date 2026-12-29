@@ -9,7 +9,7 @@ function hall(...classes) {
   const g = newGame({ seed: 'regu', crew: classes.map((cls, i) => ({ cls, name: `P${i}` })) });
   g.tiles = new Array(W * H).fill(T.WALL);
   for (let y = 5; y < 16; y++) for (let x = 5; x < 16; x++) g.tiles[at(x, y)] = T.FLOOR;
-  Object.assign(g, { monsters: [], items: [], props: [], danger: [], log: [] });
+  Object.assign(g, { monsters: [], items: [], props: [], log: [] });
   g.heroes.forEach((h, i) => { h.x = 9 + i; h.y = 10; if (h.ally) h.ally = null; });
   return g;
 }
@@ -111,8 +111,7 @@ test('pengalaman untuk semua, kepeng dibagi, barang buangan boleh diambil teman'
 
 test('serangan area bos mengenai semua yang berdiri di petak merah', () => {
   const g = hall('pendekar', 'dukun'), hp = g.heroes.map((h) => h.hp = h.maxhp = 200);
-  foe(g, 'buto', 10, 13, { windup: 'slam' });
-  g.danger = [[9, 10], [10, 10]];
+  foe(g, 'buto', 10, 13, { windup: 'slam', aim: [[9, 10], [10, 10]] });
   worldTurn(g);
   assert.ok(g.heroes.every((h, i) => h.hp < hp[i]));
 });
@@ -134,3 +133,12 @@ for (const crew of [['pendekar', 'dukun'], ['pawang', 'pawang', 'pemburu', 'duku
     }
   });
 }
+
+test('macan minggir saat teman di bawahnya dibangunkan', () => {
+  const g = hall('pawang', 'dukun'), [a, b] = g.heroes;
+  Object.assign(b, { down: true, hp: 0 });
+  a.ally = { id: 99, k: 'macan', x: b.x, y: b.y, hp: 9, maxhp: 9 };
+  heroAct(g, 0, { type: 'move', dx: b.x - a.x, dy: 0 });
+  assert.equal(b.down, false);
+  assert.notDeepEqual([a.ally.x, a.ally.y], [b.x, b.y]);
+});

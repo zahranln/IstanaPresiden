@@ -1,20 +1,23 @@
 // Satu ruang main bareng: daftar pemain, ronde, dan siapa yang sedang ditunggu.
 // Tidak tahu apa-apa soal HTTP, jadi bisa dites langsung (test/room.test.mjs).
 import { randomUUID } from 'node:crypto';
-import { CLASSES } from '../src/data.js';
-import { delve, heroAct, knockOut, living, newGame, seenMonsters, worldTurn } from '../src/game.js';
+import { CHAT_MAX, CLASSES, JAB, SIGNALS } from '../src/data.js';
+import { chat, delve, heroAct, jabs, knockOut, landJabs, living, newGame, seenMonsters, worldTurn } from '../src/game.js';
 
 export const MAX_PLAYERS = 4;
 export const PACE = {
   calm: 110, // tidak ada musuh: dunia langsung ikut bergerak
   fight: 10_000, // batas menunggu jagoan yang sedang berhadapan dengan musuh
+  jab: JAB.ms + 150, // aba-aba sabetan, ditambah kelonggaran jaringan
   perk: 25_000, // sedang memilih ilmu
   idle: 1_500, // sudah dua kali kehabisan waktu
+  say: 1_000, // jeda antarpesan dari satu orang
   away: 60_000, // terputus selama ini berarti pingsan
   empty: 600_000, // ruang tanpa siapa pun ditutup
 };
 
-const cleanName = (name) => String(name ?? '').replace(/[\p{C}\p{Z}]+/gu, ' ').trim().slice(0, 12);
+/** Satu baris tanpa karakter aneh. Dipotong per huruf utuh supaya emoji tidak terbelah. */
+const clean = (text, max) => [...String(text ?? '').replace(/[\p{C}\p{Z}]+/gu, ' ').trim()].slice(0, max).join('');
 
 export class Room {
   constructor({ pace = PACE, seed = () => randomUUID() } = {}) {
@@ -27,6 +30,7 @@ export class Room {
     this.seq = 0;
     this.timer = null;
     this.awayTimer = null;
+    this.jabTimer = null;
   }
 
   // ---------------------------------------------------------- keluar masuk
@@ -49,7 +53,7 @@ export class Room {
     }
     if (!Object.hasOwn(CLASSES, cls)) return { error: 'Jagoan tidak dikenal.' };
     if (this.players.length >= MAX_PLAYERS) return { error: 'Ruang sudah penuh.' };
-    const base = cleanName(name) || CLASSES[cls].name;
+    const base = clean(name, 12) || CLASSES[cls].name;
     let label = base;
     for (let n = 2; this.players.some((p) => p.name === label); n++) label = `${base.slice(0, 10)} ${n}`;
     const p = { token: randomUUID(), id: this.freeId(), name: label, cls, send: null, online: false, awaySince: Date.now(), misses: 0 };
@@ -104,7 +108,7 @@ export class Room {
   }
 
   close() {
-    clearTimeout(this.timer); clearTimeout(this.awayTimer);
+    clearTimeout(this.timer); clearTimeout(this.awayTimer); clearTimeout(this.jabTimer);
     this.timer = this.awayTimer = null;
     this.g = null;
     this.players = [];
@@ -161,6 +165,15 @@ export class Room {
       this.broadcast([{ t: 'floor' }]);
       return { ok: true };
     }
+    if (msg.type === 'say' && this.g && !this.g.over) {
+      const text = Object.hasOwn(SIGNALS, msg.k ?? '') ? SIGNALS[msg.k] : clean(msg.text, CHAT_MAX);
+      if (!text) return { error: 'Pesannya kosong.' };
+      if (Date.now() - (p.saidAt || 0) < this.pace.say) return { error: 'Tunggu sebentar sebelum mengirim lagi.' };
+      p.saidAt = Date.now();
+      chat(this.g, p.id, text);
+      this.broadcast(this.g.events);
+      return { ok: true };
+    }
     if (msg.type === 'act' && this.g && msg.action && typeof msg.action === 'object') return this.act(p, msg.action);
     return { error: 'Permintaan ditolak.' };
   }
@@ -200,6 +213,7 @@ export class Room {
   newRound() {
     clearTimeout(this.timer);
     this.timer = null;
+    clearTimeout(this.jabTimer);
     this.acted.clear();
   }
 
@@ -244,6 +258,12 @@ export class Room {
   tick(events) {
     this.newRound();
     worldTurn(this.g);
+    if (jabs(this.g).length) this.jabTimer = setTimeout(() => {
+      if (!this.g || this.g.over) return;
+      landJabs(this.g);
+      this.broadcast(this.g.events);
+      this.settle();
+    }, this.pace.jab);
     this.broadcast([...events, ...this.g.events]);
   }
 

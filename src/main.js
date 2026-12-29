@@ -1,7 +1,8 @@
-import { CLASSES, ELITES, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, TRAITS, floorInfo, offerPrice, xpFor } from './data.js';
+import { BREATH, JAB, CHAT_MAX, CLASSES, ELITES, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, SIGNALS, TRAITS, floorInfo, offerPrice, xpFor } from './data.js';
 import { T, at } from './map.js';
 import { nextTip } from './tips.js';
-import { KI_MAX, act, delve, exploreTarget, isStack, itemName, monsterAt, newGame, offerable, restore, score, seenMonsters, skips, stairs, stats, stepTo } from './game.js';
+import { KI_MAX, act, delve, exploreTarget, isStack, itemName, jabs, landJabs, monsterAt, newGame, passable, solidAt, offerable, restore, score, seenMonsters, skips, stairs, stats, stepTo } from './game.js';
+import { STEP_MS, stride } from './stride.js';
 import { CREW, Renderer, drawTitle } from './render.js';
 import { Net, join, probe, savedTicket } from './net.js';
 import { sprite } from './sprites.js';
@@ -211,6 +212,7 @@ function refresh() {
   const { p } = g, s = stats(g), need = xpFor(p.level);
   const bar = (id, part, text) => { $(id).querySelector('i').style.width = `${Math.min(100, part * 100)}%`; $(id).querySelector('b').textContent = text; };
   bar('hp', p.hp / p.maxhp, `${p.hp} / ${p.maxhp}`);
+  bar('stamina', p.stamina / BREATH.max, 'Stamina');
   bar('xp', p.xp / need, `Level ${p.level}`);
   $('facts').replaceChildren(`Lantai ${g.depth}, ${floorInfo(g.depth).name} `, el('br'), el('em', {}, `${p.gold} kepeng`));
   $('status').replaceChildren(...[p.fury && el('span', {}, `Amuk ${p.fury}`), p.poison && el('span', { class: 'bad' }, `Racun ${p.poison}`), p.hidden && el('span', {}, `Tak terlihat ${p.hidden}`), g.p.ally && el('span', {}, `Macan ${g.p.ally.hp}/${g.p.ally.maxhp}`)].filter(Boolean));
@@ -218,6 +220,7 @@ function refresh() {
   a.querySelector('b').textContent = CLASSES[p.cls].ability.name + (p.cd ? ` (${p.cd})` : '');
   a.style.setProperty('--cd', `${Math.min(100, (p.cd / s.cdMax) * 100)}%`);
   a.className = p.cd ? '' : 'main';
+  $('act-roll').disabled = p.stamina < BREATH.roll;
   const u = $('act-ultimate');
   u.querySelector('b').textContent = CLASSES[p.cls].ultimate.name;
   u.style.setProperty('--ki', `${(p.ki / KI_MAX) * 100}%`);
@@ -246,6 +249,7 @@ function open(title, ...kids) {
   auto = null;
   locked = false;
   live = null;
+  held.clear();
   $('panel-title').textContent = title;
   $('panel-body').replaceChildren(...kids.filter((k) => k != null));
   if (!panel.open) panel.showModal();
@@ -365,7 +369,7 @@ function scorePanel() {
 }
 
 function helpPanel() {
-  const keys = [['Ketuk peta', 'Jalan ke sana, atau serang musuh di sebelahmu'], ['Ketuk musuh jauh', 'Panah atau bola api, kalau jurusnya siap'], ['Panah, WASD', 'Jalan dan menyerang'], ['Q E Z C, numpad', 'Jalan diagonal'], ['F', 'Pakai jurus'], ['R', 'Jurus pamungkas, kalau sudah penuh'], ['X', 'Jelajah otomatis'], ['Spasi', 'Tunggu satu giliran'], ['Enter', 'Pergi ke tangga, lalu turun'], ['I', 'Buka tas'], ['1 sampai 9', 'Gunakan isi tas']];
+  const keys = [['Ketuk peta', 'Jalan ke sana, atau serang musuh di sebelahmu'], ['Ketuk musuh jauh', 'Panah atau bola api, kalau jurusnya siap'], ['Panah, WASD', 'Tahan untuk jalan, arahkan ke musuh untuk menyerang'], ['Q E Z C, numpad', 'Jalan diagonal'], ['F', 'Pakai jurus'], ['R', 'Jurus pamungkas, kalau sudah penuh'], ['X', 'Jelajah otomatis'], ['Spasi', 'Berguling ke arah yang ditahan, atau menjauh dari musuh'], ['G', 'Tunggu satu giliran'], ['Enter', 'Pergi ke tangga, lalu turun'], ['I', 'Buka tas'], ['1 sampai 9', 'Gunakan isi tas'], ['T', 'Chat, saat main bareng'], ['V', 'Beri tanda cepat, saat main bareng']];
   open('Cara main',
     el('p', {}, 'Musuh hanya bergerak kalau kamu bergerak, jadi pikirkan tiap langkah.'),
     el('div', { class: 'keys' }, ...keys.flatMap(([k, v]) => [el('b', {}, k), el('span', {}, v)])),
@@ -448,7 +452,7 @@ function onState(s) {
 
 const crewColor = (id) => `--c: ${CREW[-id]}`;
 function partyRows() {
-  $('party').hidden = !net;
+  $('party').hidden = $('btn-chat').hidden = $('btn-signal').hidden = !net;
   if (!net) { $('turn').hidden = true; return; }
   const online = (h) => net.state.players.find((p) => p.id === h.id)?.online;
   $('party').replaceChildren(...g.heroes.filter((h) => h !== g.p).map((h) => el('div', { style: crewColor(h.id), class: h.down ? 'down' : online(h) ? '' : 'off' },
@@ -471,6 +475,40 @@ function turnLine(now, force) {
   box.hidden = !text;
   box.className = kind;
   if (box.textContent !== text) box.textContent = text;
+}
+
+/** Kirim pesan, tutup panelnya kalau berhasil, atau tampilkan alasannya di `problem`. */
+async function sendChat(msg, problem) {
+  const out = await net?.send('say', msg);
+  if (out?.error) { problem.textContent = out.error; return; }
+  if (msg.text) draft = '';
+  if (problem.isConnected) close();
+}
+const problemLine = () => el('p', { class: 'error', role: 'alert' });
+
+let draft = ''; // ketikan tetap ada kalau panel lain menyela
+function chatPanel() {
+  if (!net || !g || g.over) return;
+  const problem = problemLine(), list = el('div', { class: 'history', role: 'log' });
+  const box = el('input', { maxlength: CHAT_MAX, autofocus: true, autocomplete: 'off', enterkeyhint: 'send', placeholder: 'Tulis pesan', 'aria-label': 'Pesan untuk regu' });
+  box.value = draft;
+  box.oninput = () => { draft = box.value; };
+  const fill = () => {
+    const lines = g.chat || [];
+    list.replaceChildren(...(lines.length ? lines.map((m) => el('p', { style: crewColor(m.id) }, el('b', {}, g.heroes.find((h) => h.id === m.id).name), ` ${m.text}`)) : [el('p', {}, 'Belum ada pesan.')]));
+    list.scrollTop = list.scrollHeight;
+  };
+  open('Chat', list,
+    el('form', { class: 'chat', onsubmit(e) { e.preventDefault(); if (box.value.trim()) sendChat({ text: box.value }, problem); } }, box, el('button', { class: 'main' }, 'Kirim')),
+    problem, closeRow());
+  fill();
+  live = fill;
+}
+
+function signalPanel() {
+  if (!net || !g || g.over) return;
+  const problem = problemLine();
+  open('Beri tanda', el('div', { class: 'signals' }, ...Object.entries(SIGNALS).map(([k, text]) => el('button', { onclick: () => sendChat({ k }, problem) }, text))), problem, closeRow());
 }
 
 async function coopPanel() {
@@ -550,18 +588,69 @@ function crewEndPanel() {
 
 $('act-ability').onclick = () => { auto = null; run({ type: 'ability' }); };
 $('act-ultimate').onclick = () => { auto = null; run({ type: 'ultimate' }); };
+$('act-roll').onclick = roll;
 $('act-explore').onclick = explore;
 $('act-wait').onclick = () => { auto = null; run({ type: 'wait' }); };
 $('act-stairs').onclick = useStairs;
 $('act-bag').onclick = bagPanel;
 $('btn-menu').onclick = menuPanel;
+$('btn-chat').onclick = chatPanel;
+$('btn-signal').onclick = signalPanel;
 
 const MOVES = {
   ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0],
   KeyQ: [-1, -1], KeyE: [1, -1], KeyZ: [-1, 1], KeyC: [1, 1], Numpad8: [0, -1], Numpad2: [0, 1], Numpad4: [-1, 0], Numpad6: [1, 0], Numpad7: [-1, -1], Numpad9: [1, -1], Numpad1: [-1, 1], Numpad3: [1, 1],
 };
-const KEYS = { KeyF: () => run({ type: 'ability' }), KeyR: () => run({ type: 'ultimate' }), KeyX: explore, Space: () => run({ type: 'wait' }), Numpad5: () => run({ type: 'wait' }), Enter: useStairs, KeyI: bagPanel, Escape: menuPanel };
-let lastKey = 0;
+const KEYS = { KeyF: () => run({ type: 'ability' }), KeyR: () => run({ type: 'ultimate' }), KeyX: explore, Space: roll, KeyG: () => run({ type: 'wait' }), Numpad5: () => run({ type: 'wait' }), Enter: useStairs, KeyI: bagPanel, KeyT: chatPanel, KeyV: signalPanel, Escape: menuPanel };
+const held = new Set();
+let fresh = null, bumpAt = 0, lastFrame = 0;
+addEventListener('keyup', (e) => held.delete(e.code));
+addEventListener('blur', () => held.clear());
+
+/** Main sendiri: sabetan jatuh kalau pemain belum beraksi sampai waktunya habis. Di co-op server yang menghitung. */
+let jabTurn = -1, jabAt = 0;
+function jabClock(now) {
+  if (net || g.over || panel.open || g.p.perks || !jabs(g).length) { jabTurn = -1; return; }
+  if (jabTurn !== g.turn) { jabTurn = g.turn; jabAt = now + JAB.ms; }
+  if (now < jabAt) return;
+  const before = snapshot();
+  landJabs(g);
+  after(before);
+}
+
+/** Berguling ke arah tombol yang ditahan; tanpa arah, mesin memilih yang paling aman. */
+function roll() {
+  auto = null;
+  const [dx, dy] = [0, 1].map((n) => Math.sign([...held].reduce((sum, k) => sum + MOVES[k][n], 0)));
+  run(dx || dy ? { type: 'roll', dx, dy } : { type: 'roll' });
+}
+
+/** Jalan bebas selama tombol arah ditahan. Menabrak musuh berarti menyerangnya. */
+function freeWalk(now, dt) {
+  const me = view.me ??= { x: g.p.x, y: g.p.y }, { p } = g;
+  const dir = [0, 0];
+  if (!panel.open && !g.over && !p.down && !p.perks) {
+    // Ketukan yang lebih singkat dari satu bingkai tetap terhitung lewat `fresh`.
+    for (const k of held.size ? held : fresh ? [fresh] : []) { dir[0] += MOVES[k][0]; dir[1] += MOVES[k][1]; }
+  }
+  const dx = Math.sign(dir[0]), dy = Math.sign(dir[1]), ready = !net || net.ready;
+  if (fresh) bumpAt = 0;
+  if ((dx || dy) && ready && now >= bumpAt) {
+    const foe = monsterAt(g, p.x + dx, p.y + dy);
+    const close = fresh || ((me.x - p.x) * dx >= 0 && (me.y - p.y) * dy >= 0);
+    if (close && (foe || solidAt(g, p.x + dx, p.y + dy))) {
+      bumpAt = foe ? now + STEP_MS * 2 : Infinity; // warung dan altar cukup sekali per tekan
+      fresh = null;
+      run({ type: 'move', dx, dy });
+      return;
+    }
+  }
+  fresh = null;
+  const blocked = (x, y) => !passable(g, x, y) || !!monsterAt(g, x, y) || !!solidAt(g, x, y);
+  const move = stride(me, p, [dx, dy], dt, blocked);
+  if (move && ready) run({ type: 'move', dx: move[0], dy: move[1] });
+}
+
 addEventListener('keydown', (e) => {
   if (panel.open || $('game').hidden || !g || g.over || e.ctrlKey || e.metaKey || e.altKey) return;
   // Tombol yang sedang difokus dengan Tab tetap bisa ditekan lewat Enter dan Spasi.
@@ -569,10 +658,9 @@ addEventListener('keydown', (e) => {
   const move = MOVES[e.code], digit = /^Digit([1-9])$/.exec(e.code);
   if (!move && !digit && !KEYS[e.code]) return;
   e.preventDefault();
-  if (e.repeat && (!move || performance.now() - lastKey < 90)) return;
-  lastKey = performance.now();
+  if (e.repeat) return;
   if (e.code !== 'KeyX') auto = null;
-  if (move) run({ type: 'move', dx: move[0], dy: move[1] });
+  if (move) { if (g.p.down) ask(); held.add(e.code); fresh = e.code; }
   else if (digit) run({ type: 'use', i: digit[1] - 1 });
   else KEYS[e.code]();
 });
@@ -598,7 +686,10 @@ function frame(now) {
   if (!$('title').hidden) return drawTitle($('scene'), now, cls);
   if (!g) return;
   if (net) turnLine(now);
-  if (auto && !panel.open && now - lastStep > 65 && (!net || (net.ready && !mateAhead(now)))) { lastStep = now; autoStep(); }
+  if (auto && !panel.open && now - lastStep > STEP_MS && (!net || (net.ready && !mateAhead(now)))) { lastStep = now; autoStep(); }
+  jabClock(now);
+  freeWalk(now, Math.min(100, now - lastFrame));
+  lastFrame = now;
   view.draw(g, now);
 }
 

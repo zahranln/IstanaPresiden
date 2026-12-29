@@ -2,6 +2,7 @@ import { ELITES, MONSTERS, floorInfo } from './data.js';
 import { H, T, W, at } from './map.js';
 import { living, team, visible } from './game.js';
 import { sprite } from './sprites.js';
+import { STEP_MS } from './stride.js';
 
 const A = 12; // piksel seni per petak
 const THEMES = {
@@ -38,6 +39,7 @@ export class Renderer {
     this.fx = [];
     this.pos = new Map(); // id → posisi yang sedang dianimasikan
     this.cam = null;
+    this.me = null; // posisi halus jagoan sendiri, diisi main.js lewat stride()
     this.shake = 0;
     this.floor = document.createElement('canvas');
     this.floor.width = W * A; this.floor.height = H * A;
@@ -54,7 +56,7 @@ export class Renderer {
     this.s = Math.max(2, Math.round(Math.min(w / (this.canvas.clientWidth < 600 ? 11 : 19), h / 12) / A));
   }
 
-  reset() { this.pos.clear(); this.cam = null; this.fx = []; }
+  reset() { this.me = null; this.pos.clear(); this.cam = null; this.fx = []; }
 
   /** Ubah koordinat layar (px CSS) jadi petak. */
   pick(px, py) {
@@ -68,8 +70,14 @@ export class Renderer {
       if (text) this.fx.push({ k: 'text', x: e.x, y: e.y, text, at: now, dur: 750, big: e.crit, color: { hit: e.crit ? '#ffd45e' : '#fff4dc', ouch: '#ff6a52', bitten: '#ffab5e', heal: '#9be36b', miss: '#b5e8e0', alert: '#ffd45e' }[e.t] });
       if (e.t === 'hit' || e.t === 'ouch' || e.t === 'die' || e.t === 'bitten') this.burst(e.x, e.y, e.t === 'die' ? 16 : 6, e.t === 'ouch' ? '#de4a32' : '#f4ead2', now);
       if (e.t === 'die') this.fx.push({ k: 'ghost', x: e.x, y: e.y, name: e.k, at: now, dur: 380 });
+      if (e.t === 'say') {
+        // Hanya pesan terbaru tiap orang; yang panjang tampil lebih lama.
+        this.fx = this.fx.filter((f) => f.k !== 'say' || f.id !== e.id);
+        this.fx.push({ k: 'say', id: e.id, lines: e.text.match(/\S{24}|.{1,24}(?:\s|$)/gu).map((l) => l.trim()), at: now, dur: 2500 + e.text.length * 70 });
+      }
       if (e.t === 'lunge') this.fx.push({ k: 'lunge', id: e.id, to: e.to, at: now, dur: 150 });
       if (e.t === 'shot') this.fx.push({ k: 'shot', kind: e.k, from: e.from, to: e.to, at: now, dur: 170 });
+      if (e.t === 'roll') this.burst(e.x, e.y, 8, '#b9a98a', now);
       if (e.t === 'summon') this.burst(e.x, e.y, 18, '#f2bd42', now);
       if (e.t === 'rescue') this.burst(e.x, e.y, 14, '#9be36b', now);
       if (e.t === 'ultimate') { this.fx.push({ k: 'wave', x: e.x, y: e.y, at: now, dur: 520 }); this.shake = 6; }
@@ -138,8 +146,10 @@ export class Renderer {
     this.paintFloor(g);
     const { ctx, s } = this, u = A * s, cw = this.canvas.width, ch = this.canvas.height;
     const ease = calm.matches ? 1 : 0.3;
+    const stride = calm.matches ? Infinity : Math.min(100, now - (this.drawnAt ?? now)) / STEP_MS;
+    this.drawnAt = now;
     // Yang pingsan menonton temannya.
-    const eye = g.p.down ? living(g)[0] || g.p : g.p;
+    const mate = g.p.down && living(g)[0], eye = mate || this.me || g.p;
     this.cam ??= { x: eye.x, y: eye.y };
     this.cam.x += (eye.x - this.cam.x) * ease * 0.6;
     this.cam.y += (eye.y - this.cam.y) * ease * 0.6;
@@ -159,11 +169,13 @@ export class Renderer {
 
     for (const [x, y] of this.torches) if (g.explored[at(x, y)]) this.torch(px(x), py(y), s, now + x * 400);
 
-    for (const [x, y] of g.danger) {
-      ctx.fillStyle = `rgba(230,50,35,${0.42 + Math.sin(now / 90) * 0.14})`;
+    // Merah untuk ayunan, kuning untuk sabetan yang jatuh sebentar lagi.
+    const red = g.monsters.flatMap((m) => (m.aim || []).map(([x, y]) => [x, y, m.windup === 'sabet']));
+    for (const [x, y, quick] of red) {
+      ctx.fillStyle = `rgba(${quick ? '242,189,66' : '230,50,35'},${0.42 + Math.sin(now / 90) * 0.14})`;
       ctx.fillRect(px(x) + s, py(y) + s, u - 2 * s, u - 2 * s);
     }
-    const put = (name, x, y, { dy = 0, flash = '', alpha = 1, lying = false } = {}) => {
+    const put = (name, x, y, { dy = 0, flash = '', alpha = 1, lying = false, leg = 0 } = {}) => {
       const c = sprite(name, flash);
       ctx.globalAlpha = alpha;
       if (lying) {
@@ -175,7 +187,15 @@ export class Renderer {
         ctx.globalAlpha = 1;
         return;
       }
-      ctx.drawImage(c, Math.round(px(x) + (u - c.width * s) / 2), Math.round(py(y) + u - c.height * s + dy * s), c.width * s, c.height * s);
+      const X = Math.round(px(x) + (u - c.width * s) / 2), Y = Math.round(py(y) + u - c.height * s + dy * s);
+      if (leg) {
+        // Dua baris terbawah adalah kaki: satu sisi diangkat sepiksel, badan menutupi pangkalnya. Kolom terakhir senjata.
+        const cut = (sx, sy, w, h, up = 0) => ctx.drawImage(c, sx, sy, w, h, X + sx * s, Y + (sy - up) * s, w * s, h * s);
+        cut(0, 10, 6, 2, leg === 1 ? 1 : 0);
+        cut(6, 10, 5, 2, leg === 2 ? 1 : 0);
+        cut(11, 10, 1, 2);
+        cut(0, 0, 12, 10);
+      } else ctx.drawImage(c, X, Y, c.width * s, c.height * s);
       ctx.globalAlpha = 1;
     };
     const shade = (x, y, w = 8) => { ctx.fillStyle = '#0006'; ctx.fillRect(Math.round(px(x) + (u - w * s) / 2), Math.round(py(y) + u - 2 * s), w * s, 2 * s); };
@@ -189,9 +209,14 @@ export class Renderer {
 
     this.fx = this.fx.filter((f) => now - f.at < f.dur);
     const actor = (id, x, y) => {
-      const p = this.pos.get(id) || { x, y };
-      if (Math.hypot(p.x - x, p.y - y) > 5) { p.x = x; p.y = y; }
-      p.x += (x - p.x) * ease; p.y += (y - p.y) * ease;
+      const mine = this.me && id === (g.p.id || 0), p = mine ? this.me : this.pos.get(id) || { x, y };
+      if (!mine && Math.hypot(p.x - x, p.y - y) > 5) { p.x = x; p.y = y; }
+      // Kecepatan rata satu petak per langkah; yang tertinggal lebih jauh mengejar.
+      const far = Math.max(Math.abs(x - p.x), Math.abs(y - p.y)), part = far ? Math.min(1, (stride * Math.max(1, far)) / far) : 1;
+      if (!mine) {
+        p.moving = part < 1;
+        p.x += (x - p.x) * part; p.y += (y - p.y) * part;
+      }
       this.pos.set(id, p);
       const l = this.fx.find((f) => f.k === 'lunge' && f.id === id);
       if (!l) return [p.x, p.y];
@@ -216,7 +241,7 @@ export class Renderer {
       }
       const fury = m ? m.k === 'macan' && m.fury > 0 : h.fury > 0;
       if (fury) for (const [i, j] of [[-1, 0], [1, 0], [0, -1]]) put(m ? m.k : h.cls, ax + i / A, ay, { dy: bob - 0.5 + j, flash: '#ffd45e', alpha: 0.6 + Math.sin(now / 90) * 0.3 });
-      put(m ? m.k : h.cls, ax, ay, { dy: bob + float - 0.5, flash: hitNow ? '#fff4dc' : '', alpha: h?.hidden ? 0.45 : h && g.over && !g.over.win ? 0.3 : 1, lying: h?.down });
+      put(m ? m.k : h.cls, ax, ay, { dy: bob + float - 0.5, flash: hitNow ? '#fff4dc' : '', alpha: h?.hidden ? 0.45 : h && g.over && !g.over.win ? 0.3 : 1, lying: h?.down, leg: h && !calm.matches && this.pos.get(h.id || 0).moving ? 1 + (Math.floor(now / 120) % 2) : 0 });
       if (h && g.heroes) this.badge(h, h === g.p, px(ax), py(ay), u, s, now);
       if (!m) continue;
       const top = py(ay) + u - sprite(m.k).height * s - 3 * s + float * s;
@@ -228,10 +253,10 @@ export class Renderer {
     }
 
     // Garis tepi digambar di atas sosok, supaya petak bahaya di bawah kaki tetap terlihat.
-    ctx.strokeStyle = '#ff5a3c'; ctx.lineWidth = s;
-    for (const [x, y] of g.danger) ctx.strokeRect(px(x) + s * 1.5, py(y) + s * 1.5, u - 3 * s, u - 3 * s);
+    ctx.lineWidth = s;
+    for (const [x, y, quick] of red) { ctx.strokeStyle = quick ? '#ffd45e' : '#ff5a3c'; ctx.strokeRect(px(x) + s * 1.5, py(y) + s * 1.5, u - 3 * s, u - 3 * s); }
 
-    const lamp = this.pos.get(eye.id || 0);
+    const lamp = this.pos.get((mate || g.p).id || 0);
     this.light(px(lamp.x) + u / 2, py(lamp.y) + u / 2, u, now, cw, ch);
     if (this.hover && g.explored[at(...this.hover)]) {
       ctx.strokeStyle = '#f4ead288'; ctx.lineWidth = s;
@@ -276,10 +301,29 @@ export class Renderer {
     ctx.strokeText(text, x, y); ctx.fillStyle = color; ctx.fillText(text, x, y);
   }
 
+  /** Balon chat di atas avatar, digeser seperlunya supaya tidak terpotong tepi layar atau menutupi balon lain. */
+  bubble(lines, id, x, y, s, taken) {
+    const { ctx } = this, row = 7.5 * s;
+    ctx.font = `${7 * s}px "Jersey 15", monospace`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 8 * s, h = lines.length * row + 4 * s;
+    const cx = Math.min(Math.max(x, w / 2 + s), this.canvas.width - w / 2 - s);
+    const foot = y;
+    for (const b of taken) if (Math.abs(b.cx - cx) < (b.w + w) / 2 + 3 * s && y > b.top && y - h < b.y) y = b.top - 4 * s;
+    taken.push({ cx, w, y, top: y - h });
+    ctx.fillStyle = CREW[-id]; ctx.fillRect(cx - w / 2 - s, y - h - s, w + 2 * s, h + 2 * s);
+    if (y === foot) ctx.fillRect(x - s, y + s, 2 * s, 2 * s);
+    ctx.fillStyle = '#150d12'; ctx.fillRect(cx - w / 2, y - h, w, h);
+    ctx.fillStyle = '#fff4dc';
+    lines.forEach((l, i) => ctx.fillText(l, cx, y - h + 2 * s + (i + 0.5) * row));
+  }
+
   effects(now, px, py, u, s, put) {
-    const { ctx } = this;
+    const { ctx } = this, taken = [];
     for (const f of this.fx) {
       const t = (now - f.at) / f.dur;
+      const who = f.k === 'say' && this.pos.get(f.id);
+      if (who) this.bubble(f.lines, f.id, px(who.x) + u / 2, py(who.y) - 14 * s, s, taken);
       if (f.k === 'text') this.label(f.text, px(f.x) + u / 2, py(f.y) - t * u * 0.6, (f.big ? 9 : 7) * s, f.color);
       if (f.k === 'ghost') put(f.name, f.x, f.y - t * 0.4, { flash: '#f4ead2', alpha: 1 - t });
       if (f.k === 'bit') { ctx.globalAlpha = 1 - t; ctx.fillStyle = f.color; ctx.fillRect(px(f.x + f.vx * t), py(f.y + f.vy * t + t * t * 0.6), 1.5 * s, 1.5 * s); ctx.globalAlpha = 1; }
