@@ -1,6 +1,6 @@
 import { ELITES, MONSTERS, floorInfo } from './data.js';
 import { H, T, W, at } from './map.js';
-import { danger, living, team, visible } from './game.js';
+import { living, team, visible } from './game.js';
 import { sprite } from './sprites.js';
 import { STEP_MS } from './stride.js';
 
@@ -169,9 +169,10 @@ export class Renderer {
 
     for (const [x, y] of this.torches) if (g.explored[at(x, y)]) this.torch(px(x), py(y), s, now + x * 400);
 
-    const red = danger(g);
-    for (const [x, y] of red) {
-      ctx.fillStyle = `rgba(230,50,35,${0.42 + Math.sin(now / 90) * 0.14})`;
+    // Merah untuk ayunan, kuning untuk sabetan yang jatuh sebentar lagi.
+    const red = g.monsters.flatMap((m) => (m.aim || []).map(([x, y]) => [x, y, m.windup === 'sabet']));
+    for (const [x, y, quick] of red) {
+      ctx.fillStyle = `rgba(${quick ? '242,189,66' : '230,50,35'},${0.42 + Math.sin(now / 90) * 0.14})`;
       ctx.fillRect(px(x) + s, py(y) + s, u - 2 * s, u - 2 * s);
     }
     const put = (name, x, y, { dy = 0, flash = '', alpha = 1, lying = false, leg = 0 } = {}) => {
@@ -252,8 +253,8 @@ export class Renderer {
     }
 
     // Garis tepi digambar di atas sosok, supaya petak bahaya di bawah kaki tetap terlihat.
-    ctx.strokeStyle = '#ff5a3c'; ctx.lineWidth = s;
-    for (const [x, y] of red) ctx.strokeRect(px(x) + s * 1.5, py(y) + s * 1.5, u - 3 * s, u - 3 * s);
+    ctx.lineWidth = s;
+    for (const [x, y, quick] of red) { ctx.strokeStyle = quick ? '#ffd45e' : '#ff5a3c'; ctx.strokeRect(px(x) + s * 1.5, py(y) + s * 1.5, u - 3 * s, u - 3 * s); }
 
     const lamp = this.pos.get((mate || g.p).id || 0);
     this.light(px(lamp.x) + u / 2, py(lamp.y) + u / 2, u, now, cw, ch);

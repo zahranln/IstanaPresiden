@@ -1,7 +1,7 @@
-import { BREATH, CHAT_MAX, CLASSES, ELITES, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, SIGNALS, TRAITS, floorInfo, offerPrice, xpFor } from './data.js';
+import { BREATH, JAB, CHAT_MAX, CLASSES, ELITES, ITEMS, LAST_DEPTH, MONSTERS, OFFERS, PERKS, SIGNALS, TRAITS, floorInfo, offerPrice, xpFor } from './data.js';
 import { T, at } from './map.js';
 import { nextTip } from './tips.js';
-import { KI_MAX, act, delve, exploreTarget, isStack, itemName, monsterAt, newGame, passable, solidAt, offerable, restore, score, seenMonsters, skips, stairs, stats, stepTo } from './game.js';
+import { KI_MAX, act, delve, exploreTarget, isStack, itemName, jabs, landJabs, monsterAt, newGame, passable, solidAt, offerable, restore, score, seenMonsters, skips, stairs, stats, stepTo } from './game.js';
 import { STEP_MS, stride } from './stride.js';
 import { CREW, Renderer, drawTitle } from './render.js';
 import { Net, join, probe, savedTicket } from './net.js';
@@ -607,6 +607,17 @@ let fresh = null, bumpAt = 0, lastFrame = 0;
 addEventListener('keyup', (e) => held.delete(e.code));
 addEventListener('blur', () => held.clear());
 
+/** Main sendiri: sabetan jatuh kalau pemain belum beraksi sampai waktunya habis. Di co-op server yang menghitung. */
+let jabTurn = -1, jabAt = 0;
+function jabClock(now) {
+  if (net || g.over || panel.open || g.p.perks || !jabs(g).length) { jabTurn = -1; return; }
+  if (jabTurn !== g.turn) { jabTurn = g.turn; jabAt = now + JAB.ms; }
+  if (now < jabAt) return;
+  const before = snapshot();
+  landJabs(g);
+  after(before);
+}
+
 /** Berguling ke arah tombol yang ditahan; tanpa arah, mesin memilih yang paling aman. */
 function roll() {
   auto = null;
@@ -676,6 +687,7 @@ function frame(now) {
   if (!g) return;
   if (net) turnLine(now);
   if (auto && !panel.open && now - lastStep > STEP_MS && (!net || (net.ready && !mateAhead(now)))) { lastStep = now; autoStep(); }
+  jabClock(now);
   freeWalk(now, Math.min(100, now - lastFrame));
   lastFrame = now;
   view.draw(g, now);

@@ -1,9 +1,12 @@
 // Bot sederhana untuk menguji aturan dan menakar tingkat kesulitan.
-import { act, danger, delve, heroAct, worldTurn, exploreTarget, offerable, solidAt, stairsLocked, newGame, restCap, seenMonsters, stairs, stats, stepTo, visible } from '../src/game.js';
+import { act, danger, delve, landJabs, heroAct, worldTurn, exploreTarget, offerable, solidAt, stairsLocked, newGame, restCap, seenMonsters, stairs, stats, stepTo, visible } from '../src/game.js';
 import { BREATH, ITEMS, MONSTERS } from '../src/data.js';
+import { hashSeed } from '../src/rng.js';
 import { DIRS, T, at } from '../src/map.js';
 import { heroAt, passable, monsterAt } from '../src/game.js';
 
+// Bot hanya sempat bereaksi terhadap separuh sabetan, kira-kira seperti manusia.
+const tooSlow = (g) => hashSeed(`${g.seed}:${g.turn}`) % 2 === 0;
 const cheb = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 const worth = (i) => (ITEMS[i.k].atk || 0) + (ITEMS[i.k].def || 0) * 1.5 + (i.plus || 0);
 
@@ -80,6 +83,8 @@ export function play(opts, { maxSteps = 12000, check, endless = false, setup } =
   setup?.(g);
   let steps = 0, shopFull = 0;
   while (!g.over && steps++ < maxSteps) {
+    if (!g.p.perks && tooSlow(g)) landJabs(g);
+    if (g.over) break;
     let a = decide(g);
     if (a.type === 'buy') { const n = g.shop.length; act(g, a); if (g.shop.length === n && ++shopFull > 3) g.shop = []; } else act(g, a);
     check?.(g, a);
@@ -135,7 +140,7 @@ export function playCoop(crew, seed, { maxTurns = 7000, check } = {}) {
       if (a.type === 'buy' && g.shop?.length === before) g.shop = [];
       check?.(g, a);
     }
-    if (!g.over && g.depth === depth) { worldTurn(g); check?.(g, null); }
+    if (!g.over && g.depth === depth) { worldTurn(g); if (tooSlow(g)) landJabs(g); check?.(g, null); }
   }
   return g;
 }

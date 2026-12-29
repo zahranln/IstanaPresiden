@@ -656,6 +656,9 @@ function pickUp(g, ground) {
 }
 
 function revive(g, mate) {
+  // Macan bisa sedang berdiri di atas yang pingsan.
+  const pet = allyAt(g, mate.x, mate.y);
+  if (pet) [pet.x, pet.y] = freeNear(g, mate.x, mate.y) || freeSpot(g);
   mate.down = false;
   mate.hp = Math.ceil(mate.maxhp * 0.3);
   mate.poison = 0;
@@ -811,6 +814,8 @@ function takePerk(g, k) {
 
 function endTurn(g) {
   const me = g.p;
+  slash(g); // pemain sudah beraksi: yang belum menyingkir kena
+  if (g.over) return;
   g.turn++;
   each(g, (h) => { if (h.ally) allyTurn(g); });
   const views = new Map();
@@ -996,10 +1001,13 @@ const SWINGS = { hit: 1, ember: 0.75, seruduk: 1.2 };
 /** Ancang-ancang: petaknya merah sekarang, hantamannya jatuh saat siluman ini bergerak lagi. */
 function swing(g, m, kind = 'hit', cells = null) {
   const { p } = g, { sweep } = MONSTERS[m.k];
-  // Sebagian serangan jarak dekat adalah sabetan cepat: lebih ringan, tapi tanpa aba-aba.
-  if (kind === 'hit' && chance(g, JAB.chance)) {
-    g.events.push({ t: 'lunge', id: m.id, to: [p.x, p.y] });
-    return crush(g, [[p.x, p.y]], 0, () => bite(g, m, JAB.scale));
+  // Sebagian serangan jarak dekat adalah sabetan cepat: lebih ringan, tapi aba-abanya hanya sekejap (lihat landJabs).
+  // Yang sedang memilih ilmu tidak bisa bereaksi, jadi tidak disabet.
+  if (kind === 'hit' && !p.perks && chance(g, JAB.chance)) {
+    m.windup = 'sabet';
+    m.aim = [[p.x, p.y]];
+    g.events.push({ t: 'jab' });
+    return;
   }
   const near = (x, y) => (sweep === 'putar' ? 0 : Math.abs(x - p.x) + Math.abs(y - p.y));
   m.windup = kind;
@@ -1016,6 +1024,25 @@ function release(g, m) {
   if (first) g.events.push(kind === 'ember' ? { t: 'shot', k: kind, from: [m.x, m.y], to: first } : { t: 'lunge', id: m.id, to: first });
   crush(g, cells, foe(m).atk, () => bite(g, m, SWINGS[kind]));
   if (kind === 'seruduk') for (const [x, y] of cells) { if (!free(g, x, y)) break; m.x = x; m.y = y; }
+}
+
+export const jabs = (g) => g.monsters.filter((m) => m.windup === 'sabet');
+
+function slash(g) {
+  for (const m of jabs(g)) {
+    if (g.over) return;
+    const cells = m.aim;
+    m.windup = m.aim = null;
+    if (m.stun > 0) continue;
+    g.events.push({ t: 'lunge', id: m.id, to: cells[0] });
+    crush(g, cells, Math.round(foe(m).atk * JAB.scale), () => bite(g, m, JAB.scale));
+  }
+}
+
+/** Waktu menghindar habis: jatuhkan semua sabetan tanpa memakan giliran. Dipanggil JAB.ms setelah aba-abanya. */
+export function landJabs(g) {
+  g.events = [];
+  slash(g);
 }
 
 function bite(g, m, scale) {

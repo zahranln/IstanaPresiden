@@ -133,3 +133,12 @@ for (const crew of [['pendekar', 'dukun'], ['pawang', 'pawang', 'pemburu', 'duku
     }
   });
 }
+
+test('macan minggir saat teman di bawahnya dibangunkan', () => {
+  const g = hall('pawang', 'dukun'), [a, b] = g.heroes;
+  Object.assign(b, { down: true, hp: 0 });
+  a.ally = { id: 99, k: 'macan', x: b.x, y: b.y, hp: 9, maxhp: 9 };
+  heroAct(g, 0, { type: 'move', dx: b.x - a.x, dy: 0 });
+  assert.equal(b.down, false);
+  assert.notDeepEqual([a.ally.x, a.ally.y], [b.x, b.y]);
+});

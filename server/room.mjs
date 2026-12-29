@@ -1,13 +1,14 @@
 // Satu ruang main bareng: daftar pemain, ronde, dan siapa yang sedang ditunggu.
 // Tidak tahu apa-apa soal HTTP, jadi bisa dites langsung (test/room.test.mjs).
 import { randomUUID } from 'node:crypto';
-import { CHAT_MAX, CLASSES, SIGNALS } from '../src/data.js';
-import { chat, delve, heroAct, knockOut, living, newGame, seenMonsters, worldTurn } from '../src/game.js';
+import { CHAT_MAX, CLASSES, JAB, SIGNALS } from '../src/data.js';
+import { chat, delve, heroAct, jabs, knockOut, landJabs, living, newGame, seenMonsters, worldTurn } from '../src/game.js';
 
 export const MAX_PLAYERS = 4;
 export const PACE = {
   calm: 110, // tidak ada musuh: dunia langsung ikut bergerak
   fight: 10_000, // batas menunggu jagoan yang sedang berhadapan dengan musuh
+  jab: JAB.ms + 150, // aba-aba sabetan, ditambah kelonggaran jaringan
   perk: 25_000, // sedang memilih ilmu
   idle: 1_500, // sudah dua kali kehabisan waktu
   say: 1_000, // jeda antarpesan dari satu orang
@@ -29,6 +30,7 @@ export class Room {
     this.seq = 0;
     this.timer = null;
     this.awayTimer = null;
+    this.jabTimer = null;
   }
 
   // ---------------------------------------------------------- keluar masuk
@@ -106,7 +108,7 @@ export class Room {
   }
 
   close() {
-    clearTimeout(this.timer); clearTimeout(this.awayTimer);
+    clearTimeout(this.timer); clearTimeout(this.awayTimer); clearTimeout(this.jabTimer);
     this.timer = this.awayTimer = null;
     this.g = null;
     this.players = [];
@@ -211,6 +213,7 @@ export class Room {
   newRound() {
     clearTimeout(this.timer);
     this.timer = null;
+    clearTimeout(this.jabTimer);
     this.acted.clear();
   }
 
@@ -255,6 +258,12 @@ export class Room {
   tick(events) {
     this.newRound();
     worldTurn(this.g);
+    if (jabs(this.g).length) this.jabTimer = setTimeout(() => {
+      if (!this.g || this.g.over) return;
+      landJabs(this.g);
+      this.broadcast(this.g.events);
+      this.settle();
+    }, this.pace.jab);
     this.broadcast([...events, ...this.g.events]);
   }
 

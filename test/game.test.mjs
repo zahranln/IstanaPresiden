@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { act, danger, delve, foe as foeStats, newGame, promote, restCap, restore, stats, stepTo } from '../src/game.js';
+import { act, danger, delve, foe as foeStats, landJabs, newGame, promote, restCap, restore, stats, stepTo } from '../src/game.js';
 import { nextTip } from '../src/tips.js';
 import { newlyEarned, readTotals } from '../src/achievements.js';
 import { BAG_SIZE, CLASSES, MONSTERS, xpFor } from '../src/data.js';
@@ -43,7 +43,7 @@ test('menabrak dinding tidak memakan giliran', () => {
 test('tuyul mencuri kepeng dan menjatuhkannya saat mati', () => {
   const g = room(); g.p.gold = 50;
   const m = foe(g, 'tuyul', 21, 15, { hp: 1 });
-  act(g, { type: 'wait' });
+  for (let i = 0; i < 9 && !m.loot; i++) act(g, { type: 'wait' });
   assert.ok(m.loot > 0);
   assert.equal(g.p.gold + m.loot, 50);
   m.x = 21; m.y = 15;
@@ -447,4 +447,18 @@ test('save lama tanpa stamina tetap bisa dibuka', () => {
   const g = newGame({ seed: 'lama' });
   delete g.p.stamina;
   assert.equal(restore(JSON.stringify(g)).p.stamina, 100);
+});
+
+test('sabetan: kena kalau diam atau membalas, luput kalau menyingkir atau berguling', () => {
+  const jab = () => { const g = room(); foe(g, 'tikus', 21, 15, { hp: 900, maxhp: 900, windup: 'sabet', aim: [[20, 15]], energy: -1e6 }); return g; };
+  const hurt = (g) => g.p.hp < g.p.maxhp;
+  const [late, trade, step, roll] = [jab(), jab(), jab(), jab()];
+  landJabs(late);
+  assert.ok(hurt(late));
+  assert.equal(late.turn, 0, 'tidak memakan giliran');
+  assert.equal(danger(late).length, 0);
+  act(trade, { type: 'move', dx: 1, dy: 0 });
+  act(step, { type: 'move', dx: -1, dy: 0 });
+  act(roll, { type: 'roll', dx: 0, dy: 1 });
+  assert.deepEqual([trade, step, roll].map(hurt), [true, false, false]);
 });

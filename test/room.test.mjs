@@ -4,7 +4,7 @@ import { Room } from '../server/room.mjs';
 import { createGameServer } from '../server/index.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const FAST = { calm: 15, fight: 80, perk: 120, idle: 20, say: 40, away: 60, empty: 60_000 };
+const FAST = { calm: 15, fight: 80, perk: 120, idle: 20, say: 40, jab: 30, away: 60, empty: 60_000 };
 
 function crew(n, pace = FAST) {
   const room = new Room({ pace, seed: () => 'ruang' });
@@ -193,4 +193,26 @@ test('server: berkas game saja yang terbuka, dan dua pemain bisa bermain lewat H
     await new Promise((r) => server.close(r));
     room.close();
   }
+});
+
+test('sabetan jatuh sendiri saat waktunya habis, tanpa menunggu pemain', async () => {
+  const { room, players: [a, b], act } = crew(2, { ...FAST, fight: 5000 });
+  room.handle(a.token, { type: 'start' });
+  const [h0, h1] = room.g.heroes;
+  Object.assign(h0, { hp: 90, maxhp: 90, dodge: 0 });
+  scene(room, 0);
+  const [m] = room.g.monsters;
+  // Sisi yang tidak ditempati teman.
+  m.y = h0.y * 2 - h1.y; m.x = h0.x * 2 - h1.x;
+  for (let i = 0; i < 60 && m.windup !== 'sabet'; i++) {
+    Object.assign(m, { windup: null, aim: null, rest: false, energy: 0 });
+    act(a, { type: 'wait' }); act(b, { type: 'wait' });
+  }
+  assert.equal(m.windup, 'sabet');
+  const target = [h0, h1].find((h) => m.aim[0][0] === h.x && m.aim[0][1] === h.y), { hp } = target, { turn } = room.g;
+  await sleep(80);
+  assert.equal(m.windup, null);
+  assert.ok(target.hp < hp);
+  assert.equal(room.g.turn, turn);
+  room.close();
 });

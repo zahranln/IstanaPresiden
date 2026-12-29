@@ -30,8 +30,8 @@ export const ELITES = {
 /** Stamina: biaya menyerang dan berguling, dan yang pulih di giliran tanpa keduanya. */
 export const BREATH = { max: 100, attack: 30, roll: 30, regen: 20 };
 
-/** Sabetan cepat siluman: peluangnya, dan lukanya dibanding ayunan penuh. */
-export const JAB = { chance: 0.4, scale: 0.55 };
+/** Sabetan cepat siluman: peluangnya, lukanya dibanding ayunan penuh, dan lama aba-abanya dalam milidetik. */
+export const JAB = { chance: 0.6, scale: 0.65, ms: 450 };
 
 export const CLASSES = {
   pendekar: {
