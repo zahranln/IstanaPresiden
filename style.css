@@ -96,6 +96,7 @@ h1 { font-size: clamp(50px, 11vw, 96px); line-height: .9; color: #fff4dc; text-s
 #trial-hud p { margin: 10px 4px; }
 #trial-hp i, #trial-stamina i { transition: none; }
 #trial-stamina i { background: var(--jamu); }
+#trial-hp.sick i { background: #7d9a2c; }
 #trial-stamina.low i { background: #8a8f6a; }
 #trial-menu { position: absolute; top: 12px; right: var(--r); }
 #trial-keys { position: absolute; inset: auto 0 0; padding: 14px; text-align: center; background: #0a0e0ea8; pointer-events: none; }
