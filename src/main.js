@@ -8,6 +8,7 @@ import { Net, join, probe, savedTicket } from './net.js';
 import { sprite } from './sprites.js';
 import { ACHIEVEMENTS, newlyEarned, readTotals } from './achievements.js';
 import { playEvents, setMusic, sound } from './audio.js';
+import { startTrial } from './coba.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -86,6 +87,7 @@ $('btn-scores').onclick = scorePanel;
 $('btn-prizes').onclick = prizePanel;
 $('btn-help').onclick = helpPanel;
 $('btn-coop').onclick = coopPanel;
+$('btn-trial').onclick = () => startTrial({ el, open, close, panel, exit: showTitle });
 
 // ---------------------------------------------------------------- satu aksi
 
@@ -684,7 +686,7 @@ $('view').addEventListener('pointerdown', (e) => {
 function frame(now) {
   requestAnimationFrame(frame);
   if (!$('title').hidden) return drawTitle($('scene'), now, cls);
-  if (!g) return;
+  if (!g || $('game').hidden) return; // versi coba punya putarannya sendiri
   if (net) turnLine(now);
   if (auto && !panel.open && now - lastStep > STEP_MS && (!net || (net.ready && !mateAhead(now)))) { lastStep = now; autoStep(); }
   jabClock(now);

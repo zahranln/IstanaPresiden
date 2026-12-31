@@ -89,6 +89,19 @@ h1 { font-size: clamp(60px, 11vw, 96px); line-height: .9; color: #fff4dc; text-s
 
 #game:has(#boss:not([hidden])) #tip { top: auto; bottom: 236px; }
 
+/* Versi coba aksi penuh, butuh keyboard */
+#trial { position: relative; height: 100%; user-select: none; -webkit-user-select: none; }
+#trial-view { position: absolute; inset: 0; width: 100%; height: 100%; }
+#trial-hud { position: absolute; top: 12px; left: var(--l); width: min(290px, 60vw); pointer-events: none; font: 22px/1.2 "Jersey 15", monospace; text-shadow: 0 1px 3px #000; }
+#trial-hud p { margin: 10px 4px; }
+#trial-hp i, #trial-stamina i { transition: none; }
+#trial-stamina i { background: var(--jamu); }
+#trial-stamina.low i { background: #8a8f6a; }
+#trial-menu { position: absolute; top: 12px; right: var(--r); }
+#trial-keys { position: absolute; inset: auto 0 0; padding: 14px; text-align: center; background: #0a0e0ea8; pointer-events: none; }
+#trial-keys b { color: var(--emas); }
+@media not all and (any-pointer: fine) { #btn-trial { display: none; } }
+
 /* Main bareng */
 #party { display: grid; gap: 5px; margin: 10px 0; }
 #party div { position: relative; padding: 0 0 5px; font: 18px/1.1 "Jersey 15", monospace; color: var(--c); text-shadow: 0 1px 2px #000, 0 0 5px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
