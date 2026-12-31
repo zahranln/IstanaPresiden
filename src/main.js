@@ -11,6 +11,7 @@ import { playEvents, setMusic, sound } from './audio.js';
 import { startTrial } from './coba.js';
 
 const $ = (id) => document.getElementById(id);
+// Awalan 'goa-siluman' dari nama lama dipertahankan supaya simpanan pemain tidak hilang.
 const store = {
   get(k) { try { return localStorage.getItem(`goa-siluman:${k}`); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(`goa-siluman:${k}`, v); } catch { /* penyimpanan diblokir: game tetap jalan */ } },
@@ -337,7 +338,7 @@ function endPanel() {
 
 async function copyResult(run, button) {
   const text = [
-    run.daily ? `Goa Siluman, tantangan harian ${run.seed.replace('harian-', '')}` : 'Goa Siluman',
+    run.daily ? `IstanaPresiden, tantangan harian ${run.seed.replace('harian-', '')}` : 'IstanaPresiden',
     `${CLASSES[run.p.cls].name}: ${run.over.win ? 'membawa pulang mustika' : `gugur di lantai ${run.depth} karena ${run.over.by}`}`,
     `Skor ${score(run)}, level ${run.p.level}, ${run.kills} siluman, ${run.saved} warga bebas, ${run.turn} giliran`,
   ].join('\n');

@@ -1,4 +1,4 @@
-# Konsep: Goa Siluman aksi penuh
+# Konsep: IstanaPresiden aksi penuh
 
 **Berlaku untuk main sendiri.** Main bareng tetap bergiliran dulu.
 

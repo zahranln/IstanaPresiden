@@ -74,7 +74,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   });
   server.listen(port, '0.0.0.0', () => {
     const lan = lanAddresses(port);
-    console.log(`\nGoa Siluman siap.\n\n  Di komputer ini   http://localhost:${port}`);
+    console.log(`\nIstanaPresiden siap.\n\n  Di komputer ini   http://localhost:${port}`);
     for (const a of lan) console.log(`  Untuk temanmu     ${a}`);
     if (!lan.length) console.log('  Komputer ini belum tersambung ke jaringan.');
     console.log('\nTeman harus memakai Wi-Fi yang sama. Tekan Ctrl+C untuk berhenti.\n');

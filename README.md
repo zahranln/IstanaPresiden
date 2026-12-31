@@ -1,4 +1,4 @@
-# Goa Siluman
+# IstanaPresiden
 
 Roguelike browser bertema mitos Nusantara. Turun delapan lantai goa yang selalu berubah, lawan tuyul, pocong, kuntilanak, dan kawan-kawannya, kalahkan Nyi Blorong di tengah jalan, lalu rebut mustika desa dari Buto Ijo.
 
