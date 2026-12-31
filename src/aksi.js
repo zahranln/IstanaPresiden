@@ -1,6 +1,7 @@
 // Aturan versi coba aksi penuh: waktu nyata dan hitbox lingkaran, tanpa DOM.
 // Posisi dalam petak dengan (x, y) sebagai pusat petak, jadi petak x membentang dari x-0.5 sampai x+0.5. Waktu dalam milidetik.
 import { CLASSES, ITEMS } from './data.js';
+import { each, village } from './desa.js';
 import { DIRS, H, T, W, at, distances } from './map.js';
 import { hashSeed, weighted } from './rng.js';
 
@@ -36,6 +37,7 @@ const REST_HEAL = 12; // nyawa yang pulih tiap gelombang selesai
 const BUFFER = 180; // tombol yang ditekan sesaat sebelum gerakan selesai tetap dijalankan
 const POISON = 700; // jarak antar luka bisa
 const BREAK = 1600; // jeda antar gelombang
+const HERB = 20; // nyawa dari jamu di jalan buntu
 
 const ROOM = [
   '...............',
@@ -51,15 +53,68 @@ const LEFT = 14, TOP = 10;
 /** Tepi arena beserta dindingnya, untuk kamera. */
 export const ARENA = { x: [LEFT - 1, LEFT + ROOM[0].length], y: [TOP - 1, TOP + ROOM.length] };
 
-export function newDuel(seed = Date.now()) {
-  const c = CLASSES.pendekar, tiles = new Array(W * H).fill(T.WALL);
-  ROOM.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === '.') tiles[at(LEFT + x, TOP + y)] = T.FLOOR; }));
-  const g = {
-    seed: 'aksi', depth: 1, tiles, rng: hashSeed(seed), time: 0, wave: 0, waveAt: 0, clearAt: 0, kills: 0, over: false, events: [], foes: [], bolts: [],
-    p: { x: LEFT + 3, y: TOP + 4, r: HERO.r, hp: c.hp, maxhp: c.hp, atk: c.atk + ITEMS[c.weapon].atk, def: c.def + ITEMS[c.armor].def, face: [1, 0], stamina: HERO.max, tired: 0, doing: null, t: 0, next: null, hit: [], moving: false, poison: 0, poisonAt: 0 },
+function fresh(seed) {
+  const c = CLASSES.pendekar;
+  return {
+    seed: 'aksi', depth: 1, tiles: null, rng: hashSeed(seed), time: 0, wave: 0, waveAt: 0, clearAt: 0, kills: 0, over: false, events: [], foes: [], bolts: [],
+    p: { x: 0, y: 0, r: HERO.r, hp: c.hp, maxhp: c.hp, atk: c.atk + ITEMS[c.weapon].atk, def: c.def + ITEMS[c.armor].def, face: [1, 0], stamina: HERO.max, tired: 0, doing: null, t: 0, next: null, hit: [], moving: false, poison: 0, poisonAt: 0 },
   };
-  nextWave(g);
+}
+
+export function newDuel(seed = Date.now()) {
+  const g = fresh(seed), tiles = g.tiles = new Array(W * H).fill(T.WALL);
+  ROOM.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === '.') tiles[at(LEFT + x, TOP + y)] = T.FLOOR; }));
+  Object.assign(g.p, { x: LEFT + 3, y: TOP + 4 });
+  nextWave(g, EDGE);
   return g;
+}
+
+/** Mode jelajah: peta desa malam acak. Tiap tempat berisi satu gelombang, dan kesulitannya berlanjut ke peta berikutnya. */
+export function newVillage(seed = Date.now()) {
+  const g = fresh(seed);
+  g.depth = 0;
+  nextVillage(g);
+  return g;
+}
+
+function nextVillage(g) {
+  g.depth++;
+  g.map = village(g);
+  g.tiles = g.map.tiles;
+  g.map.at = g.time;
+  g.map.rooms[0].done = true;
+  g.bolts = [];
+  Object.assign(g.p, g.map.start);
+  g.events.push({ t: 'floor' });
+}
+
+/** Aturan jelajah: kabut mengurung sampai silumannya kalah, jamu memulihkan nyawa, gapura membuka peta berikutnya. */
+function explore(g) {
+  const { p, map } = g;
+  if (map.fight) {
+    if (g.foes.length) return;
+    map.fight = false;
+    for (const i of map.fog) g.tiles[i] = T.FLOOR;
+    map.fog = [];
+  }
+  const n = map.rooms.findIndex((r) => p.x - p.r >= r.x - 0.5 && p.x + p.r <= r.x + r.w - 0.5 && p.y - p.r >= r.y - 0.5 && p.y + p.r <= r.y + r.h - 0.5), room = map.rooms[n];
+  if (!room) return;
+  if (!room.done) {
+    room.done = map.fight = true;
+    for (const l of map.lanes) if (l.ends.includes(n)) each(l, (i) => { map.fog.push(i); g.tiles[i] = T.WALL; });
+    const spots = [];
+    each(room, (i, x, y) => { if (g.tiles[i] === T.FLOOR && !((x - room.x) % 3) && !((y - room.y) % 2)) spots.push({ x, y }); });
+    nextWave(g, spots);
+    return;
+  }
+  const close = (o, d) => Math.hypot(o.x - p.x, o.y - p.y) < d, herb = map.herbs.find((o) => close(o, 0.7));
+  if (herb && p.hp < p.maxhp) {
+    const heal = Math.min(HERB, p.maxhp - p.hp);
+    map.herbs.splice(map.herbs.indexOf(herb), 1);
+    p.hp += heal;
+    g.events.push({ t: 'use' }, { t: 'heal', x: p.x, y: p.y, n: heal });
+  }
+  if (close(map.gate, 0.5)) nextVillage(g);
 }
 
 /** Isi gelombang ke-n. */
@@ -72,13 +127,13 @@ export function waveFoes(g, n) {
 
 const EDGE = [0, 7, 14].flatMap((x) => [0, 3, 7].map((y) => ({ x: LEFT + x, y: TOP + y })));
 
-/** Siluman muncul di tepi ruangan yang paling jauh dari jagoan, bergantian. */
-function nextWave(g) {
+/** Siluman muncul di salah satu `spots` yang paling jauh dari jagoan, bergantian. */
+function nextWave(g, spots) {
   g.wave++;
   g.waveAt = g.time;
   waveFoes(g, g.wave).forEach((k, i) => {
     const { r, hp, ghost = false } = FOES[k], away = (o) => Math.hypot(o.x - g.p.x, o.y - g.p.y);
-    const spot = EDGE.filter((o) => g.foes.every((f) => overlap(f, { ...o, r }) <= 0)).reduce((a, b) => (away(b) > away(a) ? b : a));
+    const spot = spots.filter((o) => g.foes.every((f) => overlap(f, { ...o, r }) <= 0)).reduce((a, b) => (away(b) > away(a) ? b : a));
     g.foes.push({ k, ...spot, r, hp, maxhp: hp, doing: 'muncul', t: 0, rest: 500 + i * 300, aim: [-1, 0], from: null, to: null, len: 0, hit: false, air: false, ghost, loot: 0, combo: false });
     g.events.push({ t: 'alert', ...spot });
   });
@@ -352,6 +407,8 @@ export function step(g, dir, dt) {
     heroStep(g, dir, ms);
     for (const f of [...g.foes]) if (!g.over) foeStep(g, f, ms);
     if (!g.over) { boltStep(g, ms); poisonStep(g); }
-    if (!g.foes.length && g.time - g.clearAt >= BREAK) nextWave(g);
+    if (g.over) return;
+    if (g.map) explore(g);
+    else if (!g.foes.length && g.time - g.clearAt >= BREAK) nextWave(g, EDGE);
   }
 }

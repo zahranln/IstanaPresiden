@@ -8,7 +8,7 @@ import { Net, join, probe, savedTicket } from './net.js';
 import { sprite } from './sprites.js';
 import { ACHIEVEMENTS, newlyEarned, readTotals } from './achievements.js';
 import { playEvents, setMusic, sound } from './audio.js';
-import { startTrial } from './coba.js';
+import { startTrial, startVillage } from './coba.js';
 
 const $ = (id) => document.getElementById(id);
 // Awalan 'goa-siluman' dari nama lama dipertahankan supaya simpanan pemain tidak hilang.
@@ -89,6 +89,7 @@ $('btn-prizes').onclick = prizePanel;
 $('btn-help').onclick = helpPanel;
 $('btn-coop').onclick = coopPanel;
 $('btn-trial').onclick = () => startTrial({ el, open, close, panel, exit: showTitle });
+$('btn-village').onclick = () => startVillage({ el, open, close, panel, exit: showTitle });
 
 // ---------------------------------------------------------------- satu aksi
 
