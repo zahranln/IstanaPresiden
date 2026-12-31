@@ -81,7 +81,7 @@ Main bareng tidak mencatat rekor dan prasasti, dan hilang kalau servernya dimati
 
 ### Versi coba aksi penuh
 
-Tombol **Coba aksi penuh** di layar judul membuka arena kecil waktu nyata: Pendekar melawan gelombang siluman yang makin susah (Tikus Goa, Babi Ngepet, Pocong, dan Leak). Butuh keyboard.
+Tombol **Coba aksi penuh** di layar judul membuka arena kecil waktu nyata: Pendekar melawan gelombang yang makin susah, berisi kesepuluh jenis siluman goa selain bos. Butuh keyboard.
 
 | Tombol | Aksi |
 |---|---|
