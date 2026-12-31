@@ -1,7 +1,8 @@
 // Aturan versi coba aksi penuh: waktu nyata dan hitbox lingkaran, tanpa DOM.
 // Posisi dalam petak dengan (x, y) sebagai pusat petak, jadi petak x membentang dari x-0.5 sampai x+0.5. Waktu dalam milidetik.
-import { CLASSES, ITEMS, MONSTERS } from './data.js';
+import { CLASSES, ITEMS } from './data.js';
 import { DIRS, H, T, W, at, distances } from './map.js';
+import { hashSeed, weighted } from './rng.js';
 
 /** Semua angka yang menentukan rasa bertarung ada di sini. `speed` dalam petak per detik. */
 export const HERO = {
@@ -9,11 +10,24 @@ export const HERO = {
   slash: { cost: 14, from: 60, to: 160, end: 280, reach: 1.4, half: 1.05, slow: 0.45 },
   roll: { cost: 24, end: 340, safe: 300, speed: 9 },
 };
-export const RAT = {
-  r: 0.36, speed: 4.3, near: 1.4, creep: 2.4, turn: 200, windup: 360, strike: 120, dash: 5, rest: 650, reach: 1.8, half: 0.6,
+/**
+ * Semua siluman mengejar, ancang-ancang selama `windup`, menyerang, lalu lengah selama `rest`.
+ * Bidikannya terkunci sesudah `turn`; sejak itu pemain menghindar. `near` adalah jarak mulai menyerang.
+ * Nyawa dan luka punya angka sendiri, karena jagoan di arena tidak naik level seperti di goa.
+ */
+export const FOES = {
+  tikus: { r: 0.36, hp: 20, atk: 12, speed: 4.3, near: 1.4, creep: 2.4, turn: 200, windup: 360, strike: 120, dash: 5, rest: 650, reach: 1.8, half: 0.6, push: 0.25, cost: 1, tip: 'Tikus Goa menggigit ke depan' },
+  celeng: { r: 0.42, hp: 35, atk: 14, speed: 3.4, near: 5, turn: 400, windup: 560, dash: 11, far: 7, rest: 600, dazed: 1300, push: 0.1, cost: 2, tip: 'Babi Ngepet menyeruduk lurus, buat dia menabrak dinding' },
+  pocong: { r: 0.38, hp: 42, atk: 16, speed: 2.8, near: 4.2, turn: 400, windup: 480, strike: 340, rest: 900, reach: 1.2, push: 0.1, cost: 3, tip: 'Pocong melompat ke tempatmu berdiri' },
+  leak: { r: 0.38, hp: 21, atk: 12, speed: 2.6, near: 6, turn: 380, windup: 520, far: 14, bolt: { r: 0.18, speed: 8 }, rest: 1000, push: 0.3, cost: 2, tip: 'Leak menyembur api dari jauh, dekati dia' },
 };
+/** Gelombang pembuka mengenalkan siluman satu per satu. Sesudahnya isi gelombang diacak dan terus bertambah. */
+const WAVES = [['tikus'], ['tikus', 'tikus'], ['celeng'], ['pocong'], ['leak'], ['celeng', 'tikus', 'tikus'], ['pocong', 'leak'], ['celeng', 'celeng', 'leak']];
+const CROWD = 6; // siluman paling banyak sekaligus
+const TURNS = 2; // yang boleh menyerang bersamaan, supaya kepungan tetap bisa dibaca
+const REST_HEAL = 12; // nyawa yang pulih tiap gelombang selesai
 const BUFFER = 180; // tombol yang ditekan sesaat sebelum gerakan selesai tetap dijalankan
-const RESPAWN = 1300;
+const BREAK = 1600; // jeda antar gelombang
 
 const ROOM = [
   '...............',
@@ -26,23 +40,40 @@ const ROOM = [
   '...............',
 ];
 const LEFT = 14, TOP = 10;
+/** Tepi arena beserta dindingnya, untuk kamera. */
+export const ARENA = { x: [LEFT - 1, LEFT + ROOM[0].length], y: [TOP - 1, TOP + ROOM.length] };
 
-export function newDuel() {
+export function newDuel(seed = Date.now()) {
   const c = CLASSES.pendekar, tiles = new Array(W * H).fill(T.WALL);
   ROOM.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === '.') tiles[at(LEFT + x, TOP + y)] = T.FLOOR; }));
   const g = {
-    seed: 'aksi', depth: 1, tiles, time: 0, kills: 0, over: false, events: [], rat: null, ratAt: 0,
-    p: { x: LEFT + 3, y: TOP + 4, r: HERO.r, hp: c.hp, maxhp: c.hp, atk: c.atk + ITEMS[c.weapon].atk, def: c.def + ITEMS[c.armor].def, face: [1, 0], stamina: HERO.max, tired: 0, doing: null, t: 0, next: null, moving: false },
+    seed: 'aksi', depth: 1, tiles, rng: hashSeed(seed), time: 0, wave: 0, waveAt: 0, clearAt: 0, kills: 0, over: false, events: [], foes: [], bolts: [],
+    p: { x: LEFT + 3, y: TOP + 4, r: HERO.r, hp: c.hp, maxhp: c.hp, atk: c.atk + ITEMS[c.weapon].atk, def: c.def + ITEMS[c.armor].def, face: [1, 0], stamina: HERO.max, tired: 0, doing: null, t: 0, next: null, hit: [], moving: false },
   };
-  spawn(g);
+  nextWave(g);
   return g;
 }
 
-/** Tikus baru muncul di sisi ruangan yang jauh dari jagoan. */
-function spawn(g) {
-  const { hp } = MONSTERS.tikus;
-  g.rat = { x: g.p.x < LEFT + 7 ? LEFT + 13 : LEFT + 1, y: TOP + 4, r: RAT.r, hp, maxhp: hp, doing: 'kejar', t: 0, aim: [-1, 0], from: null, hit: false };
-  g.events.push({ t: 'alert', x: g.rat.x, y: g.rat.y });
+/** Isi gelombang ke-n. */
+export function waveFoes(g, n) {
+  if (n <= WAVES.length) return WAVES[n - 1];
+  const list = [];
+  for (let left = n - 2; left > 0 && list.length < CROWD; left -= FOES[list.at(-1)].cost) list.push(weighted(g, Object.keys(FOES).filter((k) => FOES[k].cost <= left), (k) => FOES[k].cost));
+  return list;
+}
+
+const EDGE = [0, 7, 14].flatMap((x) => [0, 3, 7].map((y) => ({ x: LEFT + x, y: TOP + y })));
+
+/** Siluman muncul di tepi ruangan yang paling jauh dari jagoan, bergantian. */
+function nextWave(g) {
+  g.wave++;
+  g.waveAt = g.time;
+  waveFoes(g, g.wave).forEach((k, i) => {
+    const { r, hp } = FOES[k], away = (o) => Math.hypot(o.x - g.p.x, o.y - g.p.y);
+    const spot = EDGE.filter((o) => g.foes.every((f) => overlap(f, { ...o, r }) <= 0)).reduce((a, b) => (away(b) > away(a) ? b : a));
+    g.foes.push({ k, ...spot, r, hp, maxhp: hp, doing: 'muncul', t: 0, rest: 500 + i * 300, aim: [-1, 0], from: null, to: null, len: 0, hit: false, air: false });
+    g.events.push({ t: 'alert', ...spot });
+  });
 }
 
 // ---------------------------------------------------------------- hitbox
@@ -65,17 +96,45 @@ function unwall(g, b) {
 
 const overlap = (a, b) => a.r + b.r - Math.hypot(a.x - b.x, a.y - b.y);
 
-/** Geser `b` tanpa menembus dinding atau badan `other`. Menyerempet badan berarti meluncur di tepinya. */
-function shift(g, b, dx, dy, other) {
+const bodies = (g, b) => [g.p, ...g.foes].filter((o) => o !== b && !o.air);
+const jammed = (g, b) => bodies(g, b).some((o) => overlap(b, o) > 1e-6);
+
+/** Geser `b` tanpa menembus dinding atau badan lain. Menyerempet badan berarti meluncur di tepinya. */
+function shift(g, b, dx, dy) {
   const { x, y } = b;
   b.x += dx; b.y += dy;
   unwall(g, b);
-  if (!other || overlap(b, other) <= 0) return;
-  const d = Math.hypot(b.x - other.x, b.y - other.y) || 1, gap = b.r + other.r;
-  b.x = other.x + ((b.x - other.x) / d) * gap;
-  b.y = other.y + ((b.y - other.y) / d) * gap;
-  unwall(g, b);
-  if (overlap(b, other) > 1e-6) { b.x = x; b.y = y; } // terjepit di antara badan dan dinding
+  for (const o of bodies(g, b)) {
+    if (overlap(b, o) <= 0) continue;
+    const d = Math.hypot(b.x - o.x, b.y - o.y) || 1, gap = b.r + o.r;
+    b.x = o.x + ((b.x - o.x) / d) * gap;
+    b.y = o.y + ((b.y - o.y) / d) * gap;
+    unwall(g, b);
+  }
+  if (jammed(g, b)) { b.x = x; b.y = y; } // terjepit di antara badan dan dinding
+}
+
+/** Pentalkan sedikit demi sedikit, supaya tidak melompati badan atau dinding. */
+function knock(g, b, [dx, dy], far) {
+  for (let i = 0; i < far; i += 0.1) shift(g, b, dx * 0.1, dy * 0.1);
+}
+
+const inWall = (g, b) => { const c = { ...b }; unwall(g, c); return wall(g, Math.round(b.x), Math.round(b.y)) || Math.hypot(c.x - b.x, c.y - b.y) > 1e-6; };
+
+/** Taruh `b` di titik kosong terdekat dari tempatnya sekarang. */
+function settle(g, b) {
+  const { x, y } = b;
+  for (let d = 0; d < 6; d += 0.1) for (let a = 0; a < 6.28; a += 0.39) {
+    b.x = x + Math.cos(a) * d; b.y = y + Math.sin(a) * d;
+    if (!inWall(g, b) && !jammed(g, b)) return;
+  }
+}
+
+/** Seberapa jauh `b` bisa meluncur lurus ke `aim` sebelum menyentuh dinding. */
+function runway(g, b, aim, far) {
+  let len = 0;
+  while (len < far && !inWall(g, { r: b.r, x: b.x + aim[0] * (len + 0.1), y: b.y + aim[1] * (len + 0.1) })) len += 0.1;
+  return len;
 }
 
 /** Garis lurus dari a ke b tidak terhalang dinding. */
@@ -114,7 +173,7 @@ function heroStep(g, dir, dt) {
     p.next = null;
     if (p.stamina < cost) g.events.push({ t: 'tired', x: p.x, y: p.y });
     else {
-      Object.assign(p, { doing: what, t: 0, hit: false, stamina: p.stamina - cost, tired: HERO.rest });
+      Object.assign(p, { doing: what, t: 0, hit: [], stamina: p.stamina - cost, tired: HERO.rest });
       if (go) p.face = go;
       g.events.push({ t: what === 'tebas' ? 'slash' : 'roll', x: p.x, y: p.y });
     }
@@ -125,64 +184,122 @@ function heroStep(g, dir, dt) {
   const rolling = p.doing === 'guling', [vx, vy] = rolling ? p.face : go || [0, 0];
   const v = rolling ? HERO.roll.speed : HERO.speed * (p.doing ? HERO.slash.slow : 1);
   p.moving = !!go && !rolling;
-  shift(g, p, vx * v * s, vy * v * s, g.rat);
+  shift(g, p, vx * v * s, vy * v * s);
 
-  if (p.doing === 'tebas' && !p.hit && g.rat && p.t >= HERO.slash.from && p.t < HERO.slash.to && touches(g, p, p.face, HERO.slash, g.rat)) {
-    p.hit = true;
-    hurtRat(g);
-  }
+  if (p.doing !== 'tebas' || p.t < HERO.slash.from || p.t >= HERO.slash.to) return;
+  for (const f of g.foes.filter((o) => !o.air && !p.hit.includes(o) && touches(g, p, p.face, HERO.slash, o))) { p.hit.push(f); hurtFoe(g, f); }
 }
 
-function hurtRat(g) {
-  const { p, rat } = g, n = Math.max(1, p.atk - MONSTERS.tikus.def);
-  rat.hp -= n;
-  g.events.push({ t: 'hit', x: rat.x, y: rat.y, n });
-  if (rat.hp > 0) return shift(g, rat, p.face[0] * 0.25, p.face[1] * 0.25, p);
-  g.events.push({ t: 'die', x: rat.x, y: rat.y, k: 'tikus' });
-  g.rat = null;
-  g.ratAt = g.time + RESPAWN;
+function hurtFoe(g, f) {
+  f.hp -= g.p.atk;
+  g.events.push({ t: 'hit', x: f.x, y: f.y, n: g.p.atk });
+  if (f.hp > 0) return knock(g, f, g.p.face, FOES[f.k].push);
+  g.events.push({ t: 'die', x: f.x, y: f.y, k: f.k });
+  g.foes.splice(g.foes.indexOf(f), 1);
   g.kills++;
+  if (g.foes.length) return;
+  const { p } = g, n = Math.min(REST_HEAL, p.maxhp - p.hp);
+  g.clearAt = g.time;
+  p.hp += n;
+  if (n) g.events.push({ t: 'heal', x: p.x, y: p.y, n });
 }
 
-// ---------------------------------------------------------------- tikus
+/** Serangan mengenai jagoan, kecuali ia sedang kebal di awal gulingan. */
+function hurtHero(g, atk) {
+  const { p } = g, n = Math.max(1, atk - p.def);
+  if (p.doing === 'guling' && p.t < HERO.roll.safe) { g.events.push({ t: 'miss', x: p.x, y: p.y }); return false; }
+  p.hp = Math.max(0, p.hp - n);
+  g.events.push({ t: 'ouch', x: p.x, y: p.y, n });
+  if (!p.hp && !g.over) { g.over = true; g.events.push({ t: 'dead' }); }
+  return true;
+}
+
+// ---------------------------------------------------------------- siluman
 
 /** Arah ke jagoan; kalau terhalang tiang, lewat petak terdekat yang memutarinya. */
-function toHero(g) {
-  const { p, rat } = g;
-  if (clear(g, rat, p)) return unit(p.x - rat.x, p.y - rat.y);
-  const open = (x, y) => !wall(g, x, y), X = Math.round(rat.x), Y = Math.round(rat.y);
+function toHero(g, f) {
+  const { p } = g;
+  if (clear(g, f, p)) return unit(p.x - f.x, p.y - f.y);
+  const open = (x, y) => !wall(g, x, y), X = Math.round(f.x), Y = Math.round(f.y);
   const dist = distances(Math.round(p.x), Math.round(p.y), open);
   const [dx, dy] = DIRS.filter(([a, b]) => open(X + a, Y + b) && open(X + a, Y) && open(X, Y + b))
     .reduce((a, b) => (dist[at(X + b[0], Y + b[1])] < dist[at(X + a[0], Y + a[1])] ? b : a));
-  return unit(X + dx - rat.x, Y + dy - rat.y);
+  return unit(X + dx - f.x, Y + dy - f.y);
 }
 
-function ratStep(g, dt) {
-  const { p, rat } = g, s = dt / 1000, become = (doing) => Object.assign(rat, { doing, t: 0, hit: false });
-  const walk = (dir, v) => shift(g, rat, dir[0] * v * s, dir[1] * v * s, p);
-  rat.t += dt;
-  if (rat.doing === 'kejar') {
-    rat.aim = toHero(g) || rat.aim;
-    if (Math.hypot(p.x - rat.x, p.y - rat.y) <= RAT.near && clear(g, rat, p)) { become('ancang'); g.events.push({ t: 'windup' }); } else walk(rat.aim, RAT.speed);
-  } else if (rat.doing === 'ancang') {
-    // Awalnya masih membidik; sesudah `turn` arahnya terkunci, dan saat itulah pemain menghindar.
-    if (rat.t < RAT.turn) { rat.aim = unit(p.x - rat.x, p.y - rat.y) || rat.aim; walk(rat.aim, RAT.creep); }
-    if (rat.t >= RAT.windup) { become('serang'); rat.from = { x: rat.x, y: rat.y }; }
-  } else if (rat.doing === 'serang') {
+/** Serangan tiap siluman setelah ancang-ancang. Kembalikan lama lengahnya begitu selesai. */
+const STRIKE = {
+  tikus(g, f, d, s) {
     // Dihitung dari titik awal terkaman, supaya persis sama dengan aba-aba yang terlihat.
-    if (!rat.hit && touches(g, rat.from, rat.aim, RAT, p)) {
-      rat.hit = true;
-      if (p.doing === 'guling' && p.t < HERO.roll.safe) g.events.push({ t: 'miss', x: p.x, y: p.y });
-      else {
-        const n = Math.max(1, MONSTERS.tikus.atk - p.def);
-        p.hp = Math.max(0, p.hp - n);
-        g.events.push({ t: 'ouch', x: p.x, y: p.y, n });
-        if (!p.hp) { g.over = true; g.events.push({ t: 'dead' }); }
-      }
+    if (!f.hit && touches(g, f.from, f.aim, d, g.p)) { f.hit = true; hurtHero(g, d.atk); }
+    shift(g, f, f.aim[0] * d.dash * s, f.aim[1] * d.dash * s);
+    return f.t >= d.strike && d.rest;
+  },
+  celeng(g, f, d, s) {
+    const { x, y } = f, by = d.dash * s;
+    if (overlap(f, g.p) > -0.08) {
+      if (hurtHero(g, d.atk)) knock(g, g.p, f.aim, 0.8);
+      return d.rest;
     }
-    walk(rat.aim, RAT.dash);
-    if (rat.t >= RAT.strike) become('lengah');
-  } else if (rat.t >= RAT.rest) become('kejar');
+    shift(g, f, f.aim[0] * by, f.aim[1] * by);
+    if (Math.hypot(f.x - f.from.x, f.y - f.from.y) >= f.len - 0.1) {
+      if (f.len >= d.far) return d.rest;
+      g.events.push({ t: 'bonk', x: f.x, y: f.y });
+      return d.dazed;
+    }
+    return (f.x - x) * f.aim[0] + (f.y - y) * f.aim[1] < by * 0.6 && d.rest; // tertahan siluman lain
+  },
+  pocong(g, f, d) {
+    const part = Math.min(1, f.t / d.strike);
+    f.air = part < 1;
+    f.x = f.from.x + (f.to.x - f.from.x) * part; f.y = f.from.y + (f.to.y - f.from.y) * part;
+    if (f.air) return false;
+    g.events.push({ t: 'slam', cells: [[f.to.x, f.to.y]] });
+    if (Math.hypot(g.p.x - f.to.x, g.p.y - f.to.y) - g.p.r <= d.reach) hurtHero(g, d.atk);
+    settle(g, f);
+    return d.rest;
+  },
+  leak(g, f, d) {
+    g.bolts.push({ x: f.x, y: f.y, r: d.bolt.r, aim: f.aim, atk: d.atk, speed: d.bolt.speed });
+    g.events.push({ t: 'spit' });
+    return d.rest;
+  },
+};
+
+function foeStep(g, f, dt) {
+  const { p } = g, d = FOES[f.k], s = dt / 1000, become = (doing) => Object.assign(f, { doing, t: 0, hit: false });
+  const walk = (dir, v) => shift(g, f, dir[0] * v * s, dir[1] * v * s), gap = Math.hypot(p.x - f.x, p.y - f.y);
+  f.t += dt;
+  if (f.doing === 'kejar') {
+    const sees = clear(g, f, p), busy = g.foes.filter((o) => o.doing === 'ancang' || o.doing === 'serang').length;
+    f.aim = toHero(g, f) || f.aim;
+    if (sees && gap <= d.near && busy < TURNS) { become('ancang'); g.events.push({ t: 'windup' }); }
+    else if (!sees || gap > d.near * 0.9) walk(f.aim, d.speed);
+  }
+  if (f.doing === 'ancang') {
+    if (f.t < d.turn) {
+      f.aim = unit(p.x - f.x, p.y - f.y) || f.aim;
+      if (d.creep) walk(f.aim, d.creep);
+      if (d.far) f.len = runway(g, d.bolt ? { ...f, r: d.bolt.r } : f, f.aim, d.far);
+      const reach = Math.min(1, d.near / gap);
+      f.to = { x: f.x + (p.x - f.x) * reach, y: f.y + (p.y - f.y) * reach };
+    }
+    if (f.t >= d.windup) { become('serang'); f.from = { x: f.x, y: f.y }; }
+  } else if (f.doing === 'serang') {
+    const rest = STRIKE[f.k](g, f, d, s);
+    if (rest) { become('lengah'); f.rest = rest; }
+  } else if ((f.doing === 'lengah' || f.doing === 'muncul') && f.t >= f.rest) become('kejar');
+}
+
+function boltStep(g, dt) {
+  g.bolts = g.bolts.filter((b) => {
+    b.x += (b.aim[0] * b.speed * dt) / 1000; b.y += (b.aim[1] * b.speed * dt) / 1000;
+    if (wall(g, Math.round(b.x), Math.round(b.y))) return false;
+    // Yang berguling dilewati apinya, jadi bola api hanya habis kalau benar-benar kena.
+    if (overlap(b, g.p) <= 0 || (b.hit && g.p.doing === 'guling')) return true;
+    b.hit = true;
+    return !hurtHero(g, b.atk);
+  });
 }
 
 /** Majukan permainan `dt` milidetik. `dir` [x, y] adalah arah tombol yang ditahan. Isi g.events diambil pemanggil. */
@@ -193,7 +310,8 @@ export function step(g, dir, dt) {
     dt -= ms;
     g.time += ms;
     heroStep(g, dir, ms);
-    if (g.rat) ratStep(g, ms);
-    else if (g.time >= g.ratAt) spawn(g);
+    for (const f of [...g.foes]) if (!g.over) foeStep(g, f, ms);
+    if (!g.over) boltStep(g, ms);
+    if (!g.foes.length && g.time - g.clearAt >= BREAK) nextWave(g);
   }
 }

@@ -81,7 +81,7 @@ Main bareng tidak mencatat rekor dan prasasti, dan hilang kalau servernya dimati
 
 ### Versi coba aksi penuh
 
-Tombol **Coba aksi penuh** di layar judul membuka arena kecil waktu nyata: Pendekar melawan Tikus Goa satu per satu. Butuh keyboard.
+Tombol **Coba aksi penuh** di layar judul membuka arena kecil waktu nyata: Pendekar melawan gelombang siluman yang makin susah (Tikus Goa, Babi Ngepet, Pocong, dan Leak). Butuh keyboard.
 
 | Tombol | Aksi |
 |---|---|
@@ -101,7 +101,7 @@ Tombol **Coba aksi penuh** di layar judul membuka arena kecil waktu nyata: Pende
 | `src/tips.js` | Petunjuk pemula |
 | `src/achievements.js` | Prasasti dan catatan seumur hidup |
 | `src/main.js` | Antarmuka dan masukan |
-| `src/aksi.js` | Aturan versi coba aksi penuh: hitbox, stamina, dan angka rasa bertarungnya |
+| `src/aksi.js` | Aturan versi coba aksi penuh: hitbox, stamina, siluman, dan gelombangnya |
 | `src/coba.js` | Gambar, masukan, dan layar versi coba |
 | `src/stride.js` | Gerak bebas jagoan di antara petak |
 | `src/net.js` | Sambungan browser ke server main bareng |
