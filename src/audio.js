@@ -23,6 +23,7 @@ const FX = {
   pickup: () => tone(440, 740, 0.1, 'triangle', 0.07), chest: () => gong([0, 3, 4]), equip: () => tone(320, 520, 0.09, 'square', 0.03),
   use: () => tone(360, 620, 0.2, 'sine', 0.08), shot: () => tone(720, 160, 0.16, 'sawtooth', 0.04), spin: () => tone(180, 640, 0.18, 'sawtooth', 0.04),
   jab: () => tone(900, 1200, 0.07, 'square', 0.05), windup: () => tone(150, 330, 0.16, 'triangle', 0.05), roll: () => tone(300, 110, 0.16, 'triangle', 0.07),
+  bonk: () => tone(110, 40, 0.25, 'square', 0.08), spit: () => tone(520, 150, 0.2, 'sawtooth', 0.04),
   slash: () => tone(620, 180, 0.09, 'triangle', 0.06), tired: () => tone(140, 100, 0.1, 'sine', 0.06),
   say: () => gong([4, 7], 0.07),
   alert: () => tone(620, 760, 0.07, 'square', 0.03), level: () => gong([0, 3, 4, 7]), floor: () => gong([4, 1, 0], 0.18),

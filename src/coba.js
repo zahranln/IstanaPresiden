@@ -1,5 +1,5 @@
 // Layar versi coba aksi penuh: gambar dan masukan. Aturannya ada di aksi.js.
-import { HERO, RAT, newDuel, press, step } from './aksi.js';
+import { ARENA, FOES, HERO, newDuel, press, step, waveFoes } from './aksi.js';
 import { H, W } from './map.js';
 import { Renderer } from './render.js';
 import { sprite } from './sprites.js';
@@ -12,6 +12,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 class DuelView extends Renderer {
   push(events, now) {
     super.push(events, now);
+    if (events.some((e) => e.t === 'bonk')) this.shake = 6;
     for (const e of events) if (e.t === 'tired') {
       this.fx = this.fx.filter((f) => f.text !== 'capek');
       this.fx.push({ k: 'text', x: e.x, y: e.y, text: 'capek', at: now, dur: 600, color: '#b9b6a2' });
@@ -21,9 +22,12 @@ class DuelView extends Renderer {
   draw(g, now) {
     this.resize();
     this.paintFloor(g);
-    const { ctx, s } = this, { p, rat } = g, u = A * s, cw = this.canvas.width, ch = this.canvas.height;
-    this.cam ??= { x: p.x, y: p.y };
-    this.cam.x += (p.x - this.cam.x) * 0.18; this.cam.y += (p.y - this.cam.y) * 0.18;
+    const { ctx, s } = this, { p } = g, u = A * s, cw = this.canvas.width, ch = this.canvas.height;
+    // Seluruh arena terlihat kalau muat; di layar sempit kamera mengikuti jagoan sampai tepi arena.
+    const aim = (v, [a, b], view) => (b - a + 1 <= view ? (a + b) / 2 : Math.max(a + (view - 1) / 2, Math.min(b - (view - 1) / 2, v)));
+    const eye = { x: aim(p.x, ARENA.x, cw / u), y: aim(p.y, ARENA.y, ch / u) };
+    this.cam ??= eye;
+    this.cam.x += (eye.x - this.cam.x) * 0.18; this.cam.y += (eye.y - this.cam.y) * 0.18;
     this.shake = calm.matches || this.shake < 0.3 ? 0 : this.shake * 0.86;
     const jolt = () => (Math.random() - 0.5) * this.shake * this.dpr;
     this.ox = Math.round(cw / 2 - (this.cam.x + 0.5) * u + jolt());
@@ -38,13 +42,8 @@ class DuelView extends Renderer {
       const a = Math.atan2(aim[1], aim[0]), [x, y] = mid(o);
       ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, reach * u, a + from, a + to); ctx.closePath();
     };
-    // Aba-aba merah sebentuk dengan jangkauan terkamannya, dan terisi penuh tepat saat menghantam.
-    if (rat?.doing === 'ancang' || rat?.doing === 'serang') {
-      const o = rat.doing === 'serang' ? rat.from : rat, full = rat.doing === 'serang' ? 1 : rat.t / RAT.windup;
-      ctx.fillStyle = 'rgba(230,50,35,.28)'; fan(o, rat.aim, RAT.reach, -RAT.half, RAT.half); ctx.fill();
-      ctx.strokeStyle = '#ff5a3c'; ctx.lineWidth = s; ctx.stroke();
-      ctx.fillStyle = `rgba(230,50,35,${rat.doing === 'serang' ? 0.8 : 0.4})`; fan(o, rat.aim, RAT.reach * full, -RAT.half, RAT.half); ctx.fill();
-    }
+    // Aba-aba merah sebentuk dengan jangkauan serangannya, dan terisi penuh tepat saat menghantam.
+    for (const f of g.foes) if (f.doing === 'ancang' || f.doing === 'serang') this.warn(f, u, s, mid, fan);
 
     const put = (name, x, y, { flash = '', alpha = 1, dy = 0, spin = 0 } = {}) => {
       const c = sprite(name, flash), w = c.width * s, h = c.height * s;
@@ -56,21 +55,22 @@ class DuelView extends Renderer {
       ctx.restore();
     };
     this.fx = this.fx.filter((f) => now - f.at < f.dur);
-    const struck = (color) => this.fx.some((f) => f.k === 'text' && f.color === color && now - f.at < 90);
+    const struck = (o, color) => this.fx.some((f) => f.k === 'text' && f.color === color && now - f.at < 90 && Math.hypot(f.x - o.x, f.y - o.y) < 0.4);
     const hop = (o, on) => (on && !calm.matches ? -Math.abs(Math.sin(now / 70 + o.x)) : 0);
-    for (const o of [p, rat].filter(Boolean).sort((a, b) => a.y - b.y)) {
+    for (const o of [p, ...g.foes].sort((a, b) => a.y - b.y)) {
       const [x, y] = mid(o);
       ctx.fillStyle = '#0006'; ctx.beginPath(); ctx.ellipse(x, y + 0.28 * u, o.r * u, o.r * u * 0.5, 0, 0, 7); ctx.fill();
-      if (o === rat) {
-        put('tikus', rat.x, rat.y, { flash: struck('#fff4dc') ? '#fff4dc' : '', dy: hop(rat, rat.doing === 'kejar') });
-        ctx.fillStyle = '#150d12'; ctx.fillRect(x - 5 * s, y - 8 * s, 10 * s, 2 * s);
-        ctx.fillStyle = '#de4a32'; ctx.fillRect(x - 5 * s, y - 8 * s, (10 * s * rat.hp) / rat.maxhp, 2 * s);
-        if (rat.doing === 'lengah') this.label('✶', x + 5 * s, y - 11 * s, 6 * s, '#ffd45e');
+      if (o !== p) {
+        const lift = o.air ? Math.sin((o.t / FOES[o.k].strike) * Math.PI) * 14 : 0, top = y - (sprite(o.k).height - 4 + lift) * s;
+        put(o.k, o.x, o.y, { flash: struck(o, '#fff4dc') ? '#fff4dc' : '', alpha: o.doing === 'muncul' ? 0.5 : 1, dy: hop(o, o.doing === 'kejar') - lift });
+        ctx.fillStyle = '#150d12'; ctx.fillRect(x - 5 * s, top, 10 * s, 2 * s);
+        ctx.fillStyle = '#de4a32'; ctx.fillRect(x - 5 * s, top, (10 * s * o.hp) / o.maxhp, 2 * s);
+        if (o.doing === 'lengah') this.label('✶', x + 5 * s, top - 3 * s, 6 * s, '#ffd45e');
         continue;
       }
       const roll = p.doing === 'guling';
       put('pendekar', p.x, p.y, {
-        flash: struck('#ff6a52') ? '#de4a32' : '', dy: hop(p, p.moving), alpha: g.over ? 0.3 : roll && p.t < HERO.roll.safe ? 0.6 : 1,
+        flash: struck(p, '#ff6a52') ? '#de4a32' : '', dy: hop(p, p.moving), alpha: g.over ? 0.3 : roll && p.t < HERO.roll.safe ? 0.6 : 1,
         spin: roll && !calm.matches ? (p.t / HERO.roll.end) * 6.28 * (p.face[0] < 0 ? -1 : 1) : 0,
       });
       // Panah kecil di depan badan: ke sinilah tebasan akan jatuh.
@@ -90,9 +90,49 @@ class DuelView extends Renderer {
         ctx.beginPath(); ctx.arc(x, y, cut.reach * u - s, a - cut.half, a + edge); ctx.stroke();
       }
     }
+    for (const b of g.bolts) {
+      const [x, y] = mid(b);
+      ctx.fillStyle = '#de4a32'; ctx.fillRect(x - 3 * s, y - 3 * s, 6 * s, 6 * s);
+      ctx.fillStyle = '#ffd45e'; ctx.fillRect(x - 1.5 * s, y - 1.5 * s, 3 * s, 3 * s);
+    }
     this.light(...mid(p), u, now, cw, ch);
     this.effects(now, px, py, u, s, put);
+    if (g.time - g.waveAt < 2200) {
+      const fresh = waveTips(g);
+      this.label(`Gelombang ${g.wave}`, cw / 2, ch * 0.2, 13 * s, '#ffd77a');
+      if (fresh) this.label(fresh, cw / 2, ch * 0.2 + 13 * s, Math.min(7 * s, cw / fresh.length / 0.6), '#f4ead2');
+    }
   }
+
+  warn(f, u, s, mid, fan) {
+    const { ctx } = this, d = FOES[f.k], hot = f.doing === 'serang', full = hot ? 1 : f.t / d.windup, o = hot ? f.from : f, [x, y] = mid(o);
+    ctx.lineWidth = s; ctx.strokeStyle = '#ff5a3c';
+    const fill = (alpha) => { ctx.fillStyle = `rgba(230,50,35,${alpha})`; ctx.fill(); };
+    if (f.k === 'tikus') {
+      fan(o, f.aim, d.reach, -d.half, d.half); fill(0.28); ctx.stroke();
+      fan(o, f.aim, d.reach * full, -d.half, d.half); fill(hot ? 0.8 : 0.4);
+    } else if (f.k === 'pocong') {
+      const [tx, ty] = mid(f.to), part = hot ? 1 : full, ring = (r) => { ctx.beginPath(); ctx.arc(tx, ty, r * u, 0, 7); };
+      ring(d.reach); fill(0.28); ctx.stroke();
+      ring(d.reach * part); fill(0.3);
+    } else {
+      // Lajur seruduk selebar badan babi, atau garis bidik Leak selebar bola apinya.
+      const pig = f.k === 'celeng', wide = (pig ? f.r : d.bolt.r) * u, len = (pig ? f.len + f.r : f.len) * u;
+      if (!pig && hot) return;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(f.aim[1], f.aim[0]));
+      ctx.beginPath(); ctx.rect(0, -wide, len, wide * 2); fill(0.28); ctx.stroke();
+      ctx.beginPath(); ctx.rect(0, -wide, len * full, wide * 2); fill(0.4);
+      ctx.restore();
+    }
+  }
+}
+
+/** Petunjuk untuk siluman yang pertama kali muncul di gelombang ini. */
+function waveTips(g) {
+  const before = new Set();
+  for (let n = 1; n < g.wave && n <= 5; n++) waveFoes(g, n).forEach((k) => before.add(k));
+  const k = g.wave <= 5 && waveFoes(g, g.wave).find((o) => !before.has(o));
+  return k && FOES[k].tip;
 }
 
 const DIRS = { KeyW: [0, -1], KeyA: [-1, 0], KeyS: [0, 1], KeyD: [1, 0], ArrowUp: [0, -1], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowRight: [1, 0] };
@@ -109,7 +149,7 @@ export function startTrial({ el, open, close, panel, exit }) {
   const leave = () => { off.abort(); close(); setMusic(null); $('trial').hidden = true; exit(); };
   const again = () => { close(); g = newDuel(); view.reset(); ended = false; };
   const pause = () => { held.clear(); open('Jeda', ...[['Lanjut', close], ['Ulang dari awal', again], ['Keluar ke layar judul', leave]].map(([t, onclick]) => el('button', { class: 'pick', onclick }, t))); };
-  const lost = () => open('Kamu tumbang', el('p', {}, `Tikus Goa yang kamu kalahkan: ${g.kills}.`), el('div', { class: 'row' }, el('button', { class: 'main', onclick: again }, 'Coba lagi'), el('button', { onclick: leave }, 'Keluar')));
+  const lost = () => open('Kamu tumbang', el('p', {}, `Kamu bertahan sampai gelombang ${g.wave} dan mengalahkan ${g.kills} siluman.`), el('div', { class: 'row' }, el('button', { class: 'main', onclick: again }, 'Coba lagi'), el('button', { onclick: leave }, 'Keluar')));
 
   on(window, 'keydown', (e) => {
     if (panel.open || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -140,7 +180,7 @@ export function startTrial({ el, open, close, panel, exit }) {
     $('trial-hp').lastElementChild.textContent = `Nyawa ${p.hp}/${p.maxhp}`;
     $('trial-stamina').firstElementChild.style.width = `${p.stamina}%`;
     $('trial-stamina').className = `bar${p.stamina < HERO.slash.cost ? ' low' : ''}`;
-    $('trial-kills').textContent = `Tikus tumbang: ${g.kills}`;
+    $('trial-kills').textContent = `Gelombang ${g.wave}, tumbang ${g.kills}`;
     if (g.over && !ended) { ended = true; setTimeout(() => { if (!off.signal.aborted && g.over) lost(); }, 900); }
   }
   requestAnimationFrame(frame);

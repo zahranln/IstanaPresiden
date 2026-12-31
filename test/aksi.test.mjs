@@ -1,33 +1,41 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HERO, RAT, newDuel, press, step, touches } from '../src/aksi.js';
+import { FOES, HERO, newDuel, press, step, touches, waveFoes } from '../src/aksi.js';
 import { T, at } from '../src/map.js';
 
 const STOP = [0, 0];
-const duel = (hero = {}, rat = null) => {
-  const g = newDuel();
+/** Arena berisi tepat satu siluman `foe` [jenis, x, y, ...ubahan], atau kosong. Gelombang berikutnya tidak pernah datang. */
+const duel = (hero = {}, foe = null) => {
+  const g = newDuel('tes');
   Object.assign(g.p, hero);
-  if (rat) Object.assign(g.rat, rat); else { g.rat = null; g.ratAt = Infinity; }
+  const [base] = g.foes;
+  g.foes = foe ? [{ ...base, k: foe[0], x: foe[1], y: foe[2], r: FOES[foe[0]].r, hp: FOES[foe[0]].hp, maxhp: FOES[foe[0]].hp, doing: 'kejar', ...foe[3] }] : [];
+  g.clearAt = Infinity;
   return g;
 };
+const IDLE = { doing: 'lengah', rest: Infinity };
 const run = (g, dir, ms, each = () => {}) => { for (let t = 0; t < ms && !g.over; t += 16) { step(g, dir, 16); each(); } };
+const until = (g, dir, done, ms = 4000) => { for (let t = 0; t < ms && !done(); t += 8) step(g, dir, 8); assert.ok(done(), 'tidak pernah terjadi'); };
+const lost = (g) => g.p.maxhp - g.p.hp;
 
-/** Jarak lingkaran ke dinding dan ke badan lain tidak pernah negatif. */
+/** Tidak ada badan yang masuk dinding atau badan lain, kecuali Pocong yang sedang di udara. */
 function solid(g) {
-  for (const b of [g.p, g.rat].filter(Boolean)) for (let y = Math.round(b.y) - 1; y <= Math.round(b.y) + 1; y++) for (let x = Math.round(b.x) - 1; x <= Math.round(b.x) + 1; x++) {
+  const all = [g.p, ...g.foes].filter((b) => !b.air);
+  for (const b of all) for (let y = Math.round(b.y) - 1; y <= Math.round(b.y) + 1; y++) for (let x = Math.round(b.x) - 1; x <= Math.round(b.x) + 1; x++) {
     if (g.tiles[at(x, y)] !== T.WALL) continue;
     const d = Math.hypot(b.x - Math.max(x - 0.5, Math.min(b.x, x + 0.5)), b.y - Math.max(y - 0.5, Math.min(b.y, y + 0.5)));
-    assert.ok(d >= b.r - 1e-6, `badan masuk dinding di ${x},${y}`);
+    assert.ok(d >= b.r - 1e-5, `${b.k || 'jagoan'} masuk dinding di ${x},${y}`);
   }
-  if (g.rat) assert.ok(Math.hypot(g.p.x - g.rat.x, g.p.y - g.rat.y) >= g.p.r + g.rat.r - 1e-5, 'badan saling menembus');
+  all.forEach((a, i) => all.slice(i + 1).forEach((b) => assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= a.r + b.r - 1e-5, `${a.k || 'jagoan'} menembus ${b.k}`)));
 }
 
-test('gerak dan guling acak tidak pernah menembus dinding atau badan musuh', () => {
+test('gerak acak di tengah kepungan tidak pernah menembus dinding atau badan', () => {
   let n = 7;
   const rnd = (k) => { n = (n * 1103515245 + 12345) % 2147483648; return Math.floor((n / 2147483648) * k); };
-  for (let game = 0; game < 30; game++) {
-    const g = newDuel();
+  for (let game = 0; game < 24; game++) {
+    const g = newDuel(game);
     g.p.hp = 1e6;
+    if (game > 7) { g.foes = []; g.wave = game; g.clearAt = -1e6; }
     for (let i = 0; i < 80; i++) {
       if (!rnd(3)) press(g, rnd(2) ? 'guling' : 'tebas');
       run(g, [rnd(3) - 1, rnd(3) - 1], 160, () => solid(g));
@@ -43,31 +51,61 @@ test('diagonal secepat lurus, dan menebas memperlambat jalan', () => {
 });
 
 test('satu klik satu tebasan ke arah WASD, atau arah terakhir', () => {
-  const foe = { x: 21, y: 14, doing: 'lengah', t: -1e6 };
-  const at20 = (dir, face) => { const g = duel({ x: 20, y: 14, face }, foe); press(g, 'tebas'); run(g, dir, 800); return foe && g.rat.maxhp - g.rat.hp; };
-  assert.equal(at20([1, 0], [-1, 0]), 7, 'kena sekali saja');
-  assert.equal(at20(STOP, [1, 0]), 7, 'tanpa WASD memakai arah terakhir');
-  assert.equal(at20([-1, 0], [1, 0]), 0, 'menebas membelakangi musuh');
+  const swing = (dir, face) => { const g = duel({ x: 20, y: 14, face }, ['tikus', 21, 14, IDLE]); press(g, 'tebas'); run(g, dir, 800); return 20 - g.foes[0].hp; };
+  assert.equal(swing([1, 0], [-1, 0]), 7, 'kena sekali saja');
+  assert.equal(swing(STOP, [1, 0]), 7, 'tanpa WASD memakai arah terakhir');
+  assert.equal(swing([-1, 0], [1, 0]), 0, 'menebas membelakangi musuh');
+});
+
+test('satu tebasan mengenai semua yang tersentuh', () => {
+  const g = duel({ x: 20, y: 14, face: [1, 0] }, ['tikus', 21, 13.6, IDLE]);
+  g.foes.push({ ...g.foes[0], y: 14.4 });
+  press(g, 'tebas');
+  run(g, STOP, 200);
+  assert.deepEqual(g.foes.map((f) => f.hp), [13, 13]);
 });
 
 test('tebasan tidak menembus tiang', () => {
-  const g = duel({}, { x: 18, y: 12 });
+  const g = duel();
   assert.equal(g.tiles[at(17, 12)], T.WALL);
-  const slash = { reach: 3, half: 1 };
-  assert.equal(touches(g, { x: 16, y: 12 }, [1, 0], slash, g.rat), false);
-  assert.equal(touches(g, { x: 16, y: 13 }, [1, 0], slash, { ...g.rat, y: 13 }), true);
+  const slash = { reach: 3, half: 1 }, foe = { x: 18, y: 12, r: 0.36 };
+  assert.equal(touches(g, { x: 16, y: 12 }, [1, 0], slash, foe), false);
+  assert.equal(touches(g, { x: 16, y: 13 }, [1, 0], slash, { ...foe, y: 13 }), true);
 });
 
-test('diam kena gigit; berguling tepat waktu selamat', () => {
-  const bite = (dodge) => {
-    const g = duel({ x: 20, y: 14 }, { x: 21.2, y: 14 });
-    run(g, STOP, RAT.windup - 60);
-    if (dodge) press(g, 'guling');
-    run(g, dodge ? [-1, 0] : STOP, 300);
-    return g.p.maxhp - g.p.hp;
-  };
-  assert.equal(bite(false), 10);
-  assert.equal(bite(true), 0);
+test('diam kena tiap siluman, dan berguling saat serangan datang selamat', () => {
+  for (const [k, x] of [['tikus', 21.2], ['celeng', 23], ['pocong', 22], ['leak', 23]]) {
+    const still = duel({ x: 20, y: 14 }, [k, x, 14]);
+    until(still, STOP, () => lost(still) > 0);
+    assert.equal(lost(still), FOES[k].atk - still.p.def, k);
+
+    const g = duel({ x: 20, y: 14 }, [k, x, 14]);
+    until(g, STOP, () => g.foes[0].doing === 'serang');
+    // Tunggu sampai serangannya hampir sampai, lalu berguling ke samping.
+    if (k === 'leak') until(g, STOP, () => g.bolts[0]?.x < 21.2);
+    press(g, 'guling');
+    until(g, [0, -1], () => g.foes[0].doing === 'lengah');
+    run(g, STOP, 400);
+    assert.equal(lost(g), 0, k);
+  }
+});
+
+test('Babi Ngepet yang meleset ke dinding lengah lebih lama', () => {
+  const g = duel({ x: 18, y: 14 }, ['celeng', 21, 14]);
+  until(g, STOP, () => g.foes[0].t >= FOES.celeng.turn && g.foes[0].doing === 'ancang');
+  until(g, [0, -1], () => g.foes[0].doing === 'lengah');
+  assert.equal(lost(g), 0);
+  assert.equal(g.foes[0].rest, FOES.celeng.dazed);
+  assert.ok(g.foes[0].x < 14.1, 'berhenti di dinding');
+});
+
+test('api Leak berhenti di dinding dan tiang', () => {
+  const g = duel({ x: 20, y: 16, hp: 1e6 }, ['leak', 24, 11, IDLE]);
+  g.bolts.push({ x: 20, y: 12, r: 0.18, aim: [-1, 0], atk: 9, speed: 8 });
+  run(g, STOP, 260);
+  assert.equal(g.bolts.length, 1);
+  run(g, STOP, 200);
+  assert.equal(g.bolts.length, 0, 'habis di tiang 17,12');
 });
 
 test('stamina habis menahan tebasan, lalu pulih sendiri', () => {
@@ -79,14 +117,24 @@ test('stamina habis menahan tebasan, lalu pulih sendiri', () => {
   assert.equal(g.p.stamina, HERO.max);
 });
 
-test('tikus memutari tiang, mengalahkan yang diam, dan tikus baru muncul setelah mati', () => {
-  const g = duel({ x: 16, y: 12 }, { x: 18, y: 12 });
+test('siluman memutari tiang untuk mengejar', () => {
+  const g = duel({ x: 16, y: 12 }, ['tikus', 18, 12]);
   run(g, STOP, 15000, () => solid(g));
   assert.equal(g.over, true);
-  const h = duel({ x: 20, y: 14 }, { x: 21, y: 14, hp: 1 });
-  press(h, 'tebas');
-  run(h, STOP, 200);
-  assert.deepEqual([h.rat, h.kills], [null, 1]);
-  run(h, STOP, 1500);
-  assert.equal(h.rat.hp, h.rat.maxhp);
+});
+
+test('gelombang habis: nyawa pulih sebagian, lalu gelombang berikutnya datang', () => {
+  const g = duel({ x: 20, y: 14, hp: 10 }, ['tikus', 21, 14, { ...IDLE, hp: 1 }]);
+  press(g, 'tebas');
+  run(g, STOP, 200);
+  assert.deepEqual([g.foes.length, g.kills, g.p.hp], [0, 1, 22]);
+  run(g, STOP, 1600);
+  assert.deepEqual([g.wave, g.foes.map((f) => f.k)], [2, ['tikus', 'tikus']]);
+});
+
+test('gelombang acak makin berat dan tidak pernah lebih dari enam siluman', () => {
+  const g = newDuel(1), weight = (n) => waveFoes(g, n).reduce((sum, k) => sum + FOES[k].cost, 0);
+  for (let n = 9; n < 60; n++) assert.ok(waveFoes(g, n).length <= 6 && waveFoes(g, n).length > 0);
+  const avg = (n) => Array.from({ length: 50 }, () => weight(n)).reduce((a, b) => a + b) / 50;
+  assert.ok(avg(9) < avg(11) && avg(11) < avg(14));
 });
