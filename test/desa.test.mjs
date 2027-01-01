@@ -25,10 +25,32 @@ test('400 desa acak: semua petak tersambung lewat sisi, berpagar, punya jamu dan
   }
 });
 
-test('kabut mengurung sampai siluman habis, lalu jalannya terbuka lagi', () => {
+test('siluman biasa tidak memunculkan kabut, dan mengejar sampai ke tempat lain', () => {
+  const g = newVillage('kejar'), before = [...g.tiles];
+  g.p.hp = 1e6;
+  visit(g, 1);
+  assert.deepEqual([g.tiles, g.map.fog], [before, []]);
+  Object.assign(g.p, g.map.start);
+  run(g, 15000);
+  assert.ok(Math.hypot(g.foes[0].x - g.p.x, g.foes[0].y - g.p.y) < 3);
+});
+
+test('semua siluman satu desa bisa dikumpulkan tanpa bertumpuk', () => {
+  for (let i = 0; i < 20; i++) {
+    const g = newVillage(i);
+    Object.assign(g, { wave: 30 });
+    g.p.hp = 1e6;
+    for (let n = 1; n < 8; n++) { visit(g, n); run(g, 200); }
+    const all = g.foes.filter((f) => !f.air);
+    all.forEach((a, j) => all.slice(j + 1).forEach((b) => assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= a.r + b.r - 1e-5)));
+  }
+});
+
+test('kabut di tempat bos mengurung sampai siluman habis, lalu jalannya terbuka lagi', () => {
   const g = newVillage('tes'), before = [...g.tiles];
   run(g, 3000);
   assert.equal(g.foes.length, 0, 'tempat awal aman');
+  g.map.rooms[1].boss = true;
   visit(g, 1);
   assert.deepEqual(g.foes.map((f) => f.k), ['tikus']);
   const lanes = g.map.lanes.filter((l) => l.ends.includes(1));
@@ -57,11 +79,10 @@ test('siluman selalu muncul di petak kosong, tidak bertumpuk dan tidak di atas j
   }
 });
 
-test('jamu memulihkan hanya kalau terluka, dan sesudah pertarungan', () => {
+test('jamu memulihkan hanya kalau terluka', () => {
   const g = newVillage('jamu'), [o] = g.map.herbs, count = g.map.herbs.length, n = g.map.rooms.findIndex((r) => mid(r).x === o.x && mid(r).y === o.y);
   g.p.hp = 5;
   visit(g, n);
-  assert.equal(g.p.hp, 5, 'belum bisa diminum saat bertarung');
   g.foes = [];
   step(g, STOP, 8);
   assert.deepEqual([g.p.hp, g.map.herbs.length], [25, count - 1]);
@@ -75,6 +96,11 @@ test('gapura membawa ke peta baru, dan kesulitannya berlanjut', () => {
   const g = newVillage('gapura'), old = g.map;
   for (let n = 1; n < 8; n++) { visit(g, n); g.foes = []; step(g, STOP, 8); }
   g.p.hp = 9;
+  Object.assign(g.p, old.gate);
+  g.foes = [{ k: 'tikus', ...old.start, r: 0.36, hp: 20, maxhp: 20, doing: 'lengah', t: 0, rest: Infinity }];
+  step(g, STOP, 8);
+  assert.equal(g.map, old, 'tertutup selama masih ada siluman');
+  g.foes = [];
   Object.assign(g.p, { x: old.gate.x, y: old.gate.y + 1 });
   for (let t = 0; t < 400 && g.map === old; t += 8) step(g, [0, -1], 8);
   assert.notEqual(g.map, old, 'gapura bisa dimasuki dari bawah');

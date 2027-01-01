@@ -88,7 +88,10 @@ function nextVillage(g) {
   g.events.push({ t: 'floor' });
 }
 
-/** Aturan jelajah: kabut mengurung sampai silumannya kalah, jamu memulihkan nyawa, gapura membuka peta berikutnya. */
+/**
+ * Aturan jelajah: siluman biasa bebas mengejar ke mana saja, jamu memulihkan nyawa, gapura terbuka kalau tidak ada siluman tersisa.
+ * Kabut hanya mengurung di tempat bos (`room.boss`). Bosnya sendiri belum ada.
+ */
 function explore(g) {
   const { p, map } = g;
   if (map.fight) {
@@ -100,8 +103,9 @@ function explore(g) {
   const n = map.rooms.findIndex((r) => p.x - p.r >= r.x - 0.5 && p.x + p.r <= r.x + r.w - 0.5 && p.y - p.r >= r.y - 0.5 && p.y + p.r <= r.y + r.h - 0.5), room = map.rooms[n];
   if (!room) return;
   if (!room.done) {
-    room.done = map.fight = true;
-    for (const l of map.lanes) if (l.ends.includes(n)) each(l, (i) => { map.fog.push(i); g.tiles[i] = T.WALL; });
+    room.done = true;
+    map.fight = !!room.boss;
+    if (room.boss) for (const l of map.lanes) if (l.ends.includes(n)) each(l, (i) => { map.fog.push(i); g.tiles[i] = T.WALL; });
     const spots = [];
     each(room, (i, x, y) => { if (g.tiles[i] === T.FLOOR && !((x - room.x) % 3) && !((y - room.y) % 2)) spots.push({ x, y }); });
     nextWave(g, spots);
@@ -114,7 +118,7 @@ function explore(g) {
     p.hp += heal;
     g.events.push({ t: 'use' }, { t: 'heal', x: p.x, y: p.y, n: heal });
   }
-  if (close(map.gate, 0.5)) nextVillage(g);
+  if (close(map.gate, 0.5) && !g.foes.length) nextVillage(g);
 }
 
 /** Isi gelombang ke-n. */
@@ -133,8 +137,9 @@ function nextWave(g, spots) {
   g.waveAt = g.time;
   waveFoes(g, g.wave).forEach((k, i) => {
     const { r, hp, ghost = false } = FOES[k], away = (o) => Math.hypot(o.x - g.p.x, o.y - g.p.y);
-    const spot = spots.filter((o) => g.foes.every((f) => overlap(f, { ...o, r }) <= 0)).reduce((a, b) => (away(b) > away(a) ? b : a));
+    const free = spots.filter((o) => g.foes.every((f) => overlap(f, { ...o, r }) <= 0)), spot = (free.length ? free : spots).reduce((a, b) => (away(b) > away(a) ? b : a));
     g.foes.push({ k, ...spot, r, hp, maxhp: hp, doing: 'muncul', t: 0, rest: 500 + i * 300, aim: [-1, 0], from: null, to: null, len: 0, hit: false, air: false, ghost, loot: 0, combo: false });
+    settle(g, g.foes.at(-1)); // pengejar dari tempat lain bisa memenuhi semua titik
     g.events.push({ t: 'alert', ...spot });
   });
 }

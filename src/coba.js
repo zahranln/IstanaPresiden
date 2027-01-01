@@ -130,10 +130,11 @@ class DuelView extends Renderer {
     }
     if (!g.map) this.light(...mid(p), u, now, cw, ch);
     this.effects(now, px, py, u, s, put);
+    if (g.map && g.foes.length && Math.hypot(p.x - g.map.gate.x, p.y - g.map.gate.y) < 1.5) this.label('Kalahkan semua siluman dulu', cw / 2, ch * 0.75, 8 * s, '#f4ead2');
     const intro = g.map && g.time - g.map.at < 2600;
     if (intro || (g.wave && g.time - g.waveAt < 2200)) {
       const fresh = intro ? 'Cari gapura di tempat terjauh' : waveTips(g);
-      this.label(intro ? `Desa malam ${g.depth}` : g.map ? 'Kabut turun!' : `Gelombang ${g.wave}`, cw / 2, ch * 0.2, 13 * s, '#ffd77a');
+      this.label(intro ? `Desa malam ${g.depth}` : g.map ? (g.map.fight ? 'Kabut turun!' : 'Ada siluman!') : `Gelombang ${g.wave}`, cw / 2, ch * 0.2, 13 * s, '#ffd77a');
       if (fresh) this.label(fresh, cw / 2, ch * 0.2 + 13 * s, Math.min(7 * s, cw / fresh.length / 0.6), '#f4ead2');
     }
   }

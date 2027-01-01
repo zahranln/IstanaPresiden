@@ -83,7 +83,7 @@ Main bareng tidak mencatat rekor dan prasasti, dan hilang kalau servernya dimati
 
 Tombol **Coba aksi penuh** di layar judul membuka arena kecil waktu nyata: Pendekar melawan gelombang yang makin susah, berisi kesepuluh jenis siluman goa selain bos. Butuh keyboard.
 
-Tombol **Jelajah desa malam** memakai gerak dan siluman yang sama di peta acak berisi delapan tempat. Kabut menutup jalan sampai siluman di tempat itu kalah, jalan buntu berisi jamu, dan gapura di tempat terjauh membuka desa berikutnya yang lebih susah.
+Tombol **Jelajah desa malam** memakai gerak dan siluman yang sama di peta acak berisi delapan tempat. Siluman bebas mengejar ke mana saja, jalan buntu berisi jamu, dan gapura di tempat terjauh membuka desa berikutnya yang lebih susah begitu tidak ada siluman tersisa.
 
 | Tombol | Aksi |
 |---|---|
