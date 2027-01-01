@@ -1,5 +1,6 @@
 // Layar versi coba aksi penuh: gambar dan masukan. Aturannya ada di aksi.js.
-import { ARENA, FOES, HERO, INTRO, newDuel, press, step, waveFoes } from './aksi.js';
+import { ARENA, FOES, HERO, INTRO, newDuel, newVillage, press, step, waveFoes } from './aksi.js';
+import { night, paintVillage } from './malam.js';
 import { H, W } from './map.js';
 import { Renderer } from './render.js';
 import { sprite } from './sprites.js';
@@ -9,7 +10,35 @@ const $ = (id) => document.getElementById(id);
 const A = 12; // piksel seni per petak, sama dengan render.js
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
+const WHOLE = { x: [0, W - 1], y: [0, H - 1] };
+
 class DuelView extends Renderer {
+  paintFloor(g) {
+    if (!g.map) return super.paintFloor(g);
+    if (this.floorKey === g.map) return;
+    this.floorKey = g.map;
+    this.torches = [];
+    this.lamps = paintVillage(this.floor.getContext('2d'), g.map);
+  }
+
+  /** Malam digelapkan sebelum siluman dan aba-abanya digambar, jadi bahaya selalu terbaca. */
+  dusk(g, now, px, py, u, s) {
+    const { ctx } = this, wave = (n) => (calm.matches ? 0 : Math.sin(now / 900 + n));
+    const seen = (x, y, r, a) => [this.ox / s + x, this.oy / s + y, r, a], hero = seen((g.p.x + 0.5) * A, (g.p.y + 0.5) * A, 78 + wave(0), 1);
+    ctx.drawImage(night(Math.ceil(this.canvas.width / s), Math.ceil(this.canvas.height / s), [hero, ...this.lamps.map((l) => seen(...l))]), 0, 0, Math.ceil(this.canvas.width / s) * s, Math.ceil(this.canvas.height / s) * s);
+    for (let i = 0; i < 40; i++) { // kunang-kunang
+      ctx.fillStyle = `rgba(216,240,122,${0.5 + wave(i * 3) * 0.4})`;
+      ctx.fillRect(px((i * 17.3) % W + wave(i) * 0.6), py((i * 11.7) % H + wave(i * 2) * 0.4), s, s);
+    }
+    g.map.fog.forEach((i, n) => {
+      for (let k = 0; k < 3; k++) { // gumpalan tak beraturan yang melayang pelan
+        const x = px(i % W) + u * (0.5 + Math.sin(n * 7 + k * 2.1) * 0.35 + wave(n + k) * 0.2), y = py(Math.floor(i / W)) + u * (0.5 + Math.sin(n * 5 + k * 3.7) * 0.3);
+        ctx.fillStyle = 'rgba(190,210,230,.2)';
+        ctx.beginPath(); ctx.ellipse(x, y, u * (0.7 + (k % 2) * 0.35), u * 0.36, 0, 0, 7); ctx.fill();
+      }
+    });
+  }
+
   push(events, now) {
     super.push(events, now);
     if (events.some((e) => e.t === 'bonk')) this.shake = 6;
@@ -24,8 +53,8 @@ class DuelView extends Renderer {
     this.paintFloor(g);
     const { ctx, s } = this, { p } = g, u = A * s, cw = this.canvas.width, ch = this.canvas.height;
     // Seluruh arena terlihat kalau muat; di layar sempit kamera mengikuti jagoan sampai tepi arena.
-    const aim = (v, [a, b], view) => (b - a + 1 <= view ? (a + b) / 2 : Math.max(a + (view - 1) / 2, Math.min(b - (view - 1) / 2, v)));
-    const eye = { x: aim(p.x, ARENA.x, cw / u), y: aim(p.y, ARENA.y, ch / u) };
+    const edge = g.map ? WHOLE : ARENA, aim = (v, [a, b], view) => (b - a + 1 <= view ? (a + b) / 2 : Math.max(a + (view - 1) / 2, Math.min(b - (view - 1) / 2, v)));
+    const eye = { x: aim(p.x, edge.x, cw / u), y: aim(p.y, edge.y, ch / u) };
     this.cam ??= eye;
     this.cam.x += (eye.x - this.cam.x) * 0.18; this.cam.y += (eye.y - this.cam.y) * 0.18;
     this.shake = calm.matches || this.shake < 0.3 ? 0 : this.shake * 0.86;
@@ -37,6 +66,8 @@ class DuelView extends Renderer {
     ctx.fillStyle = '#0a0e0e'; ctx.fillRect(0, 0, cw, ch);
     ctx.drawImage(this.floor, this.ox, this.oy, W * u, H * u);
     for (const [x, y] of this.torches) this.torch(px(x), py(y), s, now + x * 400);
+
+    if (g.map) this.dusk(g, now, px, py, u, s);
 
     const fan = (o, aim, reach, from, to) => {
       const a = Math.atan2(aim[1], aim[0]), [x, y] = mid(o);
@@ -54,6 +85,7 @@ class DuelView extends Renderer {
       ctx.drawImage(c, Math.round(-w / 2), Math.round(-h / 2), w, h);
       ctx.restore();
     };
+    for (const o of g.map?.herbs || []) put('jamu', o.x, o.y, { dy: calm.matches ? 0 : Math.sin(now / 350) });
     this.fx = this.fx.filter((f) => now - f.at < f.dur);
     const struck = (o, color) => this.fx.some((f) => f.k === 'text' && f.color === color && now - f.at < 90 && Math.hypot(f.x - o.x, f.y - o.y) < 0.4);
     const hop = (o, on) => (on && !calm.matches ? -Math.abs(Math.sin(now / 70 + o.x)) : 0);
@@ -96,11 +128,13 @@ class DuelView extends Renderer {
       ctx.fillStyle = '#de4a32'; ctx.fillRect(x - 3 * s, y - 3 * s, 6 * s, 6 * s);
       ctx.fillStyle = '#ffd45e'; ctx.fillRect(x - 1.5 * s, y - 1.5 * s, 3 * s, 3 * s);
     }
-    this.light(...mid(p), u, now, cw, ch);
+    if (!g.map) this.light(...mid(p), u, now, cw, ch);
     this.effects(now, px, py, u, s, put);
-    if (g.time - g.waveAt < 2200) {
-      const fresh = waveTips(g);
-      this.label(`Gelombang ${g.wave}`, cw / 2, ch * 0.2, 13 * s, '#ffd77a');
+    if (g.map && g.foes.length && Math.hypot(p.x - g.map.gate.x, p.y - g.map.gate.y) < 1.5) this.label('Kalahkan semua siluman dulu', cw / 2, ch * 0.75, 8 * s, '#f4ead2');
+    const intro = g.map && g.time - g.map.at < 2600;
+    if (intro || (g.wave && g.time - g.waveAt < 2200)) {
+      const fresh = intro ? 'Cari gapura di tempat terjauh' : waveTips(g);
+      this.label(intro ? `Desa malam ${g.depth}` : g.map ? (g.map.fight ? 'Kabut turun!' : 'Ada siluman!') : `Gelombang ${g.wave}`, cw / 2, ch * 0.2, 13 * s, '#ffd77a');
       if (fresh) this.label(fresh, cw / 2, ch * 0.2 + 13 * s, Math.min(7 * s, cw / fresh.length / 0.6), '#f4ead2');
     }
   }
@@ -134,6 +168,8 @@ class DuelView extends Renderer {
   }
 }
 
+export const startVillage = (ui) => startTrial(ui, newVillage);
+
 /** Petunjuk untuk siluman yang pertama kali muncul di gelombang ini. */
 function waveTips(g) {
   const before = new Set();
@@ -144,19 +180,19 @@ function waveTips(g) {
 
 const DIRS = { KeyW: [0, -1], KeyA: [-1, 0], KeyS: [0, 1], KeyD: [1, 0], ArrowUp: [0, -1], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowRight: [1, 0] };
 
-/** Buka versi coba. `ui` berisi alat panel dari main.js, dan `ui.exit` kembali ke layar judul. */
-export function startTrial({ el, open, close, panel, exit }) {
+/** Buka mode aksi; `make` membuat arena gelombang atau desa malam. `ui` berisi alat panel dari main.js, dan `ui.exit` kembali ke layar judul. */
+export function startTrial({ el, open, close, panel, exit }, make = newDuel) {
   const view = new DuelView($('trial-view')), held = new Set(), off = new AbortController(), on = (target, type, fn) => target.addEventListener(type, fn, { signal: off.signal });
-  let g = newDuel(), last = performance.now(), ended = false;
+  let g = make(), last = performance.now(), ended = false;
   $('title').hidden = true;
   $('trial').hidden = false;
   document.activeElement?.blur();
-  setMusic('batu');
+  setMusic(g.map ? 'kubur' : 'batu');
 
   const leave = () => { off.abort(); close(); setMusic(null); $('trial').hidden = true; exit(); };
-  const again = () => { close(); g = newDuel(); view.reset(); ended = false; };
+  const again = () => { close(); g = make(); view.reset(); ended = false; };
   const pause = () => { held.clear(); open('Jeda', ...[['Lanjut', close], ['Ulang dari awal', again], ['Keluar ke layar judul', leave]].map(([t, onclick]) => el('button', { class: 'pick', onclick }, t))); };
-  const lost = () => open('Kamu tumbang', el('p', {}, `Kamu bertahan sampai gelombang ${g.wave} dan mengalahkan ${g.kills} siluman.`), el('div', { class: 'row' }, el('button', { class: 'main', onclick: again }, 'Coba lagi'), el('button', { onclick: leave }, 'Keluar')));
+  const lost = () => open('Kamu tumbang', el('p', {}, `Kamu bertahan sampai ${g.map ? `desa malam ${g.depth}` : `gelombang ${g.wave}`} dan mengalahkan ${g.kills} siluman.`), el('div', { class: 'row' }, el('button', { class: 'main', onclick: again }, 'Coba lagi'), el('button', { onclick: leave }, 'Keluar')));
 
   on(window, 'keydown', (e) => {
     if (panel.open || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -188,7 +224,7 @@ export function startTrial({ el, open, close, panel, exit }) {
     $('trial-hp').className = `bar${p.poison ? ' sick' : ''}`;
     $('trial-stamina').firstElementChild.style.width = `${p.stamina}%`;
     $('trial-stamina').className = `bar${p.stamina < HERO.slash.cost ? ' low' : ''}`;
-    $('trial-kills').textContent = `Gelombang ${g.wave}, tumbang ${g.kills}`;
+    $('trial-kills').textContent = `${g.map ? `Desa malam ${g.depth}` : `Gelombang ${g.wave}`}, tumbang ${g.kills}`;
     if (g.over && !ended) { ended = true; setTimeout(() => { if (!off.signal.aborted && g.over) lost(); }, 900); }
   }
   requestAnimationFrame(frame);

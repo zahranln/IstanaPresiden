@@ -83,6 +83,8 @@ Main bareng tidak mencatat rekor dan prasasti, dan hilang kalau servernya dimati
 
 Tombol **Coba aksi penuh** di layar judul membuka arena kecil waktu nyata: Pendekar melawan gelombang yang makin susah, berisi kesepuluh jenis siluman goa selain bos. Butuh keyboard.
 
+Tombol **Jelajah desa malam** memakai gerak dan siluman yang sama di peta acak berisi delapan tempat. Siluman bebas mengejar ke mana saja, jalan buntu berisi jamu, dan gapura di tempat terjauh membuka desa berikutnya yang lebih susah begitu tidak ada siluman tersisa.
+
 | Tombol | Aksi |
 |---|---|
 | WASD atau panah | Gerak bebas, sekaligus arah serangan |
@@ -102,6 +104,7 @@ Tombol **Coba aksi penuh** di layar judul membuka arena kecil waktu nyata: Pende
 | `src/achievements.js` | Prasasti dan catatan seumur hidup |
 | `src/main.js` | Antarmuka dan masukan |
 | `src/aksi.js` | Aturan versi coba aksi penuh: hitbox, stamina, siluman, dan gelombangnya |
+| `src/desa.js`, `src/malam.js` | Pembuat peta desa malam, dan gambarnya |
 | `src/coba.js` | Gambar, masukan, dan layar versi coba |
 | `src/stride.js` | Gerak bebas jagoan di antara petak |
 | `src/net.js` | Sambungan browser ke server main bareng |
